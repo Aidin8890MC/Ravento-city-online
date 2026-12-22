@@ -37,7 +37,7 @@
   box.appendChild(info);
   var watch = setInterval(function () {
     var w = Object.keys(waiting).map(function (k) { return k.split('/').pop() + (waiting[k] > 1 ? ' x' + waiting[k] : ''); });
-    info.textContent = 'v3 | ' + Math.round((Date.now() - t0) / 1000) + 's | ' + done + '/' + total + (w.length ? ' | ' + w.join(', ') : '');
+    info.textContent = 'v4 | ' + Math.round((Date.now() - t0) / 1000) + 's | ' + done + '/' + total + (w.length ? ' | ' + w.join(', ') : '');
   }, 500);
 
   function openCache() { return window.caches ? caches.open(CACHE).catch(function () { return null; }) : Promise.resolve(null); }
@@ -129,13 +129,20 @@
       })();
     });
   }).then(function () {
-    // Let the screen repaint before game.js builds the city (this blocks the page for a while on phones).
-    clearInterval(watch); info.textContent = 'v3 | game.js';
+    // game.js is downloaded with the same timeout + retry as the models (a plain <script> tag can wait forever).
+    // It is not put in the asset cache, so updates arrive normally.
+    clearInterval(watch); info.textContent = 'v4 | downloading game.js';
+    return retry('js/game.js', 1);
+  }).then(function (ab) {
+    delete waiting['js/game.js'];
+    info.textContent = 'v4 | running game.js (' + Math.round(ab.byteLength / 1024) + ' KB)';
     setP(1, 'در حال ساخت شهر…');
-    return new Promise(function (res) { setTimeout(res, 300); });
-  }).then(function () {
+    return new Promise(function (res) { setTimeout(res, 300); }).then(function () { return ab; });
+  }).then(function (ab) {
     return new Promise(function (res, rej) {
-      var s = document.createElement('script'); s.src = 'js/game.js'; s.onload = res; s.onerror = function () { rej(new Error('game.js failed to load')); };
+      var s = document.createElement('script'); s.src = URL.createObjectURL(new Blob([ab], { type: 'text/javascript' }));
+      s.onload = function () { if (window.__mp) res(); else rej(new Error('game.js stopped with an error')); };
+      s.onerror = function () { rej(new Error('game.js failed to load')); };
       document.body.appendChild(s);
     });
   }).then(function () {
