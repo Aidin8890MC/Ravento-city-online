@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<!-- Street Free
+ Car models (all CC-BY-NC-SA / CC-BY, non-commercial use):
+ - "1965 Pontiac GTO" by Ddiaz Design (https://sketchfab.com/3d-models/1965-pontiac-gto-b70ebfcb415146c7b8442ea2877af7ad) CC-BY-NC-SA-4.0
+ - "Oldsmobile Cutlass Supreme Sedan '71" , "2021 Lamborghini Countach LPI 800-4", "1994 Ferrari F355 Berlinetta", "(FREE) Porsche 911 Carrera 4S", "Urus Absolut" - Sketchfab authors (see in-game credit); models were simplified, split (doors/wheels) and recolored.
+  New vehicle models (Sketchfab, CC licenses — non-commercial use, credit required):
+gtr: "2015 LB★ WORKS Nissan GT-R R35 Ver.1 Wing" by Ddiaz Design (https://sketchfab.com/ddiaz-design) []
+r8: "2019 Audi R8 V10 Decennium" by Ddiaz Design (https://sketchfab.com/ddiaz-design) []
+c8: "2019 Chevrolet Corvette C8 Stingray" by Hari (https://sketchfab.com/Hari31) []
+c63: "2019 Mercedes-Benz C63 S AMG Coupe" by Ddiaz Design (https://sketchfab.com/ddiaz-design) []
+gt3: "2019 Porsche 911 (991.2) GT3 RS" by Ddiaz Design (https://sketchfab.com/ddiaz-design) []
+rs7: "2020 Audi RS7 Sportback" by Ddiaz Design (https://sketchfab.com/ddiaz-design) []
+sf90: "2020 Ferrari SF90 Stradale" by Ddiaz Design (https://sketchfab.com/ddiaz-design) []
+g63: "2020 Mercedes-Benz G-Class AMG G 63" by Ddiaz Design (https://sketchfab.com/ddiaz-design) []
+taycan: "2020 Porsche Taycan Turbo S" by OUTPISTON (https://sketchfab.com/outpiston) []
+m4: "2021 BMW M4 Competition" by Ricy (https://sketchfab.com/ngon_3d) []
+urus: "2025 Lamborghini Urus SE" by Ddiaz Design (https://sketchfab.com/ddiaz-design) []
+aventador: "Lamborghini Aventador" by Outlaw Games™ (https://sketchfab.com/Outlaw_Games) []
+mclaren: "McLaren 720s Spider" by Mpgs Studios (https://sketchfab.com/mpgs.studio) []
+amggt: "Mercedes-Benz AMG-GT 2015" by Márcio Meireles (https://sketchfab.com/marciomeireles) []
+charger: "Charger Interceptor" by David_Holiday (https://sketchfab.com/David_Holiday) []
+polsuv: "Lowpoly Generic SUV Police" by mk2design (https://sketchfab.com/mk2design) []
+border: "Chevrolet Border Patrol SUV" by Mateusz Woliński (https://sketchfab.com/jeandiz) []
+apc: "Armoured Personnel Carrier" by KurumA (https://sketchfab.com/rubenn) []
+jeep: "Jeep" by rajibkc (https://sketchfab.com/rajibkc) []
+bike: "Harley-Davidson Police" by Comrade1280 (https://sketchfab.com/comrade1280) []
+f22: "F-22 Raptor - Fighter Jet - Free" by bohmerang (https://sketchfab.com/bohmerang) []
+fighter2: "Jet_fighter" by Ameer Studio (https://sketchfab.com/uchiha.321abc) []
+heli: "AH-1W Supercobra Attack Helicopter" by Muhamad Mirza Arrafi (https://sketchfab.com/nazidefenseforce []
+ 3D engine: three.js (MIT) -->
+<html lang="fa"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><title>Street Free</title>
+<link rel="stylesheet" href="css/style.css"></head><body>
+<div id="pre" style="position:fixed;inset:0;z-index:100000;background:#0b1118;color:#fff;display:flex;align-items:center;justify-content:center;direction:rtl;font:600 18px Tahoma,sans-serif">در حال بارگذاری…</div>
+<canvas id="c"></canvas><canvas id="mm" width="300" height="300"></canvas>
+<div id="stars">☆☆☆</div><div id="money">$0</div>
+<div class="bar" id="hpw"><i id="hp"></i><span class="bn" id="hpt">100</span></div><div class="bar" id="carbox"><i id="carhp"></i><span id="carhpt"></span></div><div id="ammo"></div>
+<div id="toast"></div><div id="xhair"></div><div id="dmg"></div><div id="prog"><div id="progf"></div></div>
+<div id="jb"><div id="jk"></div></div>
+<div class="btn sm" id="bView"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></div><div class="btn sm" id="bZoom"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div><div class="btn sm" id="bGun"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></div>
+<div class="btn" id="bJump">پرش</div><div class="btn" id="bRun">دویدن</div><div class="btn" id="bMsl"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c3 3 4 7 4 11l-4 4-4-4c0-4 1-8 4-11z"/><circle cx="12" cy="9" r="1.5"/><path d="M8 15l-3 3M16 15l3 3"/></svg></div><div class="btn" id="bLock"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div><div id="lockMk"></div><div id="fhud"></div><div id="clock">09:30</div><div class="btn" id="bSet"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></div><div class="btn" id="bCheat"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg></div><div class="btn" id="bMis">مأموریت</div><div id="mis"></div><div class="btn" id="bAct">سوار شو</div><div class="btn" id="bFire">شلیک</div>
+<div id="car-ui"><div class="btn" id="bGas"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 6-6 6 6"/><path d="m6 19 6-6 6 6"/></svg><small>گاز</small></div><div class="btn" id="bBrk"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="3"/></svg><small>ترمز</small></div><div class="btn sm" id="bHand"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 16V8h3a2.5 2.5 0 0 1 0 5h-3"/></svg></div><div class="btn sm" id="bHorn"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg></div><div class="btn sm" id="bNos"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-6 1-10z"/></svg></div><div class="btn sm" id="bSport"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-5"/><circle cx="12" cy="17" r="1"/></svg></div><div class="btn sm" id="bGarage"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg></div><div id="spd">0</div></div>
+<div id="credit">Cars: GTO by Ddiaz Design, Oldsmobile, Countach, Ferrari F355, Porsche 911, Urus (Sketchfab) — CC-BY-NC-SA</div>
+<div id="settings"><div id="sbody"></div></div><div id="cheat"><div id="cbody"></div></div><div id="garage"><div id="gbody"></div></div><div id="modp"><div id="mbody"></div></div><div id="bust"><span id="bustTxt">دستگیر شدی!</span></div>
+<script src="js/three.min.js"></script>
+<script src="js/meshopt_decoder.js"></script>
+<script src="js/glbx.js"></script>
+<script src="js/modglb.js"></script>
+<script src="js/supabase.js"></script>
+<script src="js/online.js?v=2"></script>
+
+</body></html>

@@ -26,8 +26,46 @@
   window.addEventListener('error', function (ev) { showErr('ERROR: ' + ev.message + ' @' + (ev.filename || '').split('/').pop() + ':' + ev.lineno); });
   window.addEventListener('unhandledrejection', function (ev) { showErr('REJECTED: ' + (ev.reason && (ev.reason.stack || ev.reason.message) || ev.reason)); });
 
+  // Assets are kept in the browser cache (bump the version when a model changes), downloads that stall are
+  // aborted and retried, and the received size is shown so the screen never looks frozen.
+  var CACHE = 'rc-assets-v1', got = 0;
+  function show(n) { got += n; var x = document.getElementById('bootTxt'); if (x) x.textContent = 'در حال بارگذاری… ' + (got / 1048576).toFixed(1) + ' مگابایت'; }
+  function openCache() { return window.caches ? caches.open(CACHE).catch(function () { return null; }) : Promise.resolve(null); }
+  function download(url) {
+    var ctl = window.AbortController ? new AbortController() : null, timer;
+    var arm = function () { clearTimeout(timer); timer = setTimeout(function () { if (ctl) ctl.abort(); }, 25000); };
+    arm();
+    return fetch(url, ctl ? { signal: ctl.signal } : {}).then(function (r) {
+      if (!r.ok) throw new Error(url + ' -> HTTP ' + r.status);
+      if (!r.body || !r.body.getReader) return r.arrayBuffer().then(function (b) { show(b.byteLength); return b; });
+      var rd = r.body.getReader(), chunks = [], size = 0;
+      return (function read() {
+        return rd.read().then(function (x) {
+          arm();
+          if (!x.done) { chunks.push(x.value); size += x.value.length; show(x.value.length); return read(); }
+          var u = new Uint8Array(size), at = 0;
+          chunks.forEach(function (c) { u.set(c, at); at += c.length; });
+          return u.buffer;
+        });
+      })();
+    }).then(function (b) { clearTimeout(timer); return b; }, function (e) { clearTimeout(timer); throw e; });
+  }
+  function retry(url, n) {
+    return download(url).catch(function (e) {
+      if (n >= 6) throw e;
+      return new Promise(function (res) { setTimeout(res, 1000 * n); }).then(function () { return retry(url, n + 1); });
+    });
+  }
   function fetchBuf(url) {
-    return fetch(url).then(function (r) { if (!r.ok) throw new Error(url + ' -> HTTP ' + r.status); return r.arrayBuffer(); });
+    return openCache().then(function (c) {
+      return (c ? c.match(url) : Promise.resolve(null)).then(function (hit) {
+        if (hit) return hit.arrayBuffer();
+        return retry(url, 1).then(function (b) {
+          if (c) c.put(url, new Response(b.slice(0))).catch(function () {});
+          return b;
+        });
+      });
+    });
   }
   function syncBuf(url) {
     var x = new XMLHttpRequest();
@@ -86,6 +124,9 @@
     box.remove();
     var m = document.createElement('script'); m.src = 'js/mp.js'; document.body.appendChild(m);
   }).catch(function (e) {
-    console.error(e); showErr('LOAD FAILED: ' + (e && (e.stack || e.message))); setP(1, 'خطا در بارگذاری: ' + (e && e.message));
+    console.error(e);
+    var again = document.createElement('button'); again.textContent = 'تلاش دوباره'; again.style.cssText = 'margin-top:16px;padding:10px 24px;border:0;border-radius:8px;font:inherit';
+    again.onclick = function () { location.reload(); }; box.appendChild(again);
+    showErr('LOAD FAILED: ' + (e && (e.stack || e.message))); setP(1, 'خطا در بارگذاری: ' + (e && e.message));
   });
 })();

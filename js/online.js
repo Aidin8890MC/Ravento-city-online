@@ -16,6 +16,7 @@
     '<button id="rl" type="submit">ورود</button><button id="rs" type="button">ساخت حساب</button><div id="rm" role="status"></div></form>';
   [].forEach.call(box.querySelectorAll('input,button'), function (e) { e.style.cssText = 'font:inherit;padding:10px;border-radius:8px;border:0'; });
   document.body.appendChild(box);
+  var pre = document.getElementById('pre'); if (pre) pre.remove();
   var $ = function (id) { return box.querySelector('#' + id); };
   var msg = function (t) { $('rm').textContent = ERR[t] || t; };
   var busy = function (b) { $('rl').disabled = $('rs').disabled = b; };
@@ -29,11 +30,16 @@
       NET.token = t; try { localStorage.setItem(TK, t); } catch (e) {}
       return rpc('get_me');
     }).then(function (me) {
-      NET.me = me; box.remove();
+      NET.me = me; msg('در حال آماده‌سازی…');
       setInterval(function () {
         rpc('touch_session', { p_token: NET.token }).then(function (ok) { if (!ok) location.reload(); }).catch(function () {});
       }, 15000);
-      var s = document.createElement('script'); s.src = 'js/loader.js'; document.body.appendChild(s);
+      (function load(n) {
+        var s = document.createElement('script'); s.src = 'js/loader.js?v=2';
+        s.onload = function () { box.remove(); };
+        s.onerror = function () { s.remove(); if (n < 5) setTimeout(function () { load(n + 1); }, 1500); else msg('بارگذاری نشد؛ صفحه را تازه کن'); };
+        document.body.appendChild(s);
+      })(1);
     });
   }
 
