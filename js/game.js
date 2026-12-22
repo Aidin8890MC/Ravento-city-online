@@ -1939,6 +1939,7 @@ for(let i=0;i<34;i++)addSoldier();spawnBaseVehicles();spawnBaseAir();
 drawStars();setMoney(0);updateBars();syncWeapon();toast('نزدیک ماشین قرمز برو و «سوار شو» رو بزن. ماشین گرون‌قیمت‌ها قفلن!',7);
 setTimeout(()=>{const e=$('credit');if(e)e.style.opacity=0},10000);
 requestAnimationFrame(loop);
+window.__mp={scene,makeHuman,makeCar,pose,MODS,V,player};
 window.__game={V,NPC,player,cam,shops,get wanted(){return wanted},get state(){return state},keys,joy,startEnter,startBreak,interactTarget,fire,castRay,damageCar,hurt,killNPC,explodeCar,crime,syncWeapon,MODS,makeCar,place,dentCar,shatterGlass,enemyShoot,applyHit,AIR,MSL,MI,inBase,startAir,airDirector,get baseAlert(){return baseAlert},crimeMil,makeAir,CH,SET,COOL,startMission,get mis(){return mis},setWanted,spawnCheatCar,explodeAt,POL,NIGHT,missionEnd,curPos};
 })();
 

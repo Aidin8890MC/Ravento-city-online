@@ -84,6 +84,7 @@
     });
   }).then(function () {
     box.remove();
+    var m = document.createElement('script'); m.src = 'js/mp.js'; document.body.appendChild(m);
   }).catch(function (e) {
     console.error(e); showErr('LOAD FAILED: ' + (e && (e.stack || e.message))); setP(1, 'خطا در بارگذاری: ' + (e && e.message));
   });
