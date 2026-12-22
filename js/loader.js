@@ -35,9 +35,18 @@
   var info = document.createElement('div');
   info.style.cssText = 'margin-top:10px;font:12px monospace;opacity:.7;direction:ltr;text-align:center;max-width:90vw';
   box.appendChild(info);
+  var TRACE = 'rc_trace', last = '';
+  try { last = localStorage.getItem(TRACE) || ''; } catch (e) {}
+  window.__step = function (name) { try { localStorage.setItem(TRACE, name); } catch (e) {} };
+  if (last && last !== 'ok') {
+    var prev = document.createElement('div');
+    prev.style.cssText = 'margin-top:8px;font:12px monospace;color:#fbbf24;direction:ltr';
+    prev.textContent = 'last stop: ' + last;
+    box.appendChild(prev);
+  }
   var watch = setInterval(function () {
     var w = Object.keys(waiting).map(function (k) { return k.split('/').pop() + (waiting[k] > 1 ? ' x' + waiting[k] : ''); });
-    info.textContent = 'v4 | ' + Math.round((Date.now() - t0) / 1000) + 's | ' + done + '/' + total + (w.length ? ' | ' + w.join(', ') : '');
+    info.textContent = 'v5 | ' + Math.round((Date.now() - t0) / 1000) + 's | ' + done + '/' + total + (w.length ? ' | ' + w.join(', ') : '');
   }, 500);
 
   function openCache() { return window.caches ? caches.open(CACHE).catch(function () { return null; }) : Promise.resolve(null); }
@@ -131,22 +140,28 @@
   }).then(function () {
     // game.js is downloaded with the same timeout + retry as the models (a plain <script> tag can wait forever).
     // It is not put in the asset cache, so updates arrive normally.
-    clearInterval(watch); info.textContent = 'v4 | downloading game.js';
+    clearInterval(watch); info.textContent = 'v5 | downloading game.js';
     return retry('js/game.js', 1);
   }).then(function (ab) {
     delete waiting['js/game.js'];
-    info.textContent = 'v4 | running game.js (' + Math.round(ab.byteLength / 1024) + ' KB)';
+    info.textContent = 'v5 | running game.js (' + Math.round(ab.byteLength / 1024) + ' KB)';
     setP(1, 'در حال ساخت شهر…');
     return new Promise(function (res) { setTimeout(res, 300); }).then(function () { return ab; });
   }).then(function (ab) {
     return new Promise(function (res, rej) {
-      var s = document.createElement('script'); s.src = URL.createObjectURL(new Blob([ab], { type: 'text/javascript' }));
+      var s = document.createElement('script'); // Tracer: before each section of game.js, save its name. If the page freezes or crashes, the next load shows it.
+      var n = 0, code = new TextDecoder().decode(ab).replace(/^\/\* -{5,} (.*?) -{5,} \*\/.*$/gm, function (line, name) {
+        return ';__step(' + JSON.stringify(++n + ' ' + name) + ');' + line;
+      });
+      s.src = URL.createObjectURL(new Blob([code + '\n;__step("end of game.js");'], { type: 'text/javascript' }));
       s.onload = function () { if (window.__mp) res(); else rej(new Error('game.js stopped with an error')); };
       s.onerror = function () { rej(new Error('game.js failed to load')); };
       document.body.appendChild(s);
     });
   }).then(function () {
     box.remove();
+    __step('first frame');
+    requestAnimationFrame(function () { requestAnimationFrame(function () { __step('ok'); }); });
     var m = document.createElement('script'); m.src = 'js/mp.js'; document.body.appendChild(m);
   }).catch(function (e) {
     console.error(e);
