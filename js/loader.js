@@ -46,7 +46,7 @@
   }
   var watch = setInterval(function () {
     var w = Object.keys(waiting).map(function (k) { return k.split('/').pop() + (waiting[k] > 1 ? ' x' + waiting[k] : ''); });
-    info.textContent = 'v5 | ' + Math.round((Date.now() - t0) / 1000) + 's | ' + done + '/' + total + (w.length ? ' | ' + w.join(', ') : '');
+    info.textContent = 'v6 | ' + Math.round((Date.now() - t0) / 1000) + 's | ' + done + '/' + total + (w.length ? ' | ' + w.join(', ') : '');
   }, 500);
 
   function openCache() { return window.caches ? caches.open(CACHE).catch(function () { return null; }) : Promise.resolve(null); }
@@ -140,14 +140,16 @@
   }).then(function () {
     // game.js is downloaded with the same timeout + retry as the models (a plain <script> tag can wait forever).
     // It is not put in the asset cache, so updates arrive normally.
-    clearInterval(watch); info.textContent = 'v5 | downloading game.js';
+    clearInterval(watch); info.textContent = 'v6 | downloading game.js';
     return retry('js/game.js', 1);
   }).then(function (ab) {
     delete waiting['js/game.js'];
-    info.textContent = 'v5 | running game.js (' + Math.round(ab.byteLength / 1024) + ' KB)';
+    info.textContent = 'v6 | running game.js (' + Math.round(ab.byteLength / 1024) + ' KB)';
     setP(1, 'در حال ساخت شهر…');
     return new Promise(function (res) { setTimeout(res, 300); }).then(function () { return ab; });
   }).then(function (ab) {
+    // Light graphics at startup (no shadows, 1x resolution): the first frame is what stalls on the phone.
+    if (window.NET && NET.me) NET.me.settings = Object.assign({}, NET.me.settings, { gfx: 'low' });
     return new Promise(function (res, rej) {
       var s = document.createElement('script'); // Tracer: before each section of game.js, save its name. If the page freezes or crashes, the next load shows it.
       var n = 0, code = new TextDecoder().decode(ab).replace(/^\/\* -{5,} (.*?) -{5,} \*\/.*$/gm, function (line, name) {
