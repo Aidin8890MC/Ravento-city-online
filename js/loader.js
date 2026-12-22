@@ -30,6 +30,16 @@
   // aborted and retried, and the received size is shown so the screen never looks frozen.
   var CACHE = 'rc-assets-v1', got = 0;
   function show(n) { got += n; var x = document.getElementById('bootTxt'); if (x) x.textContent = 'در حال بارگذاری… ' + (got / 1048576).toFixed(1) + ' مگابایت'; }
+  // Status line: which files are still waiting, and for how long (so a stall can be told apart from a freeze).
+  var waiting = {}, t0 = Date.now();
+  var info = document.createElement('div');
+  info.style.cssText = 'margin-top:10px;font:12px monospace;opacity:.7;direction:ltr;text-align:center;max-width:90vw';
+  box.appendChild(info);
+  var watch = setInterval(function () {
+    var w = Object.keys(waiting).map(function (k) { return k.split('/').pop() + (waiting[k] > 1 ? ' x' + waiting[k] : ''); });
+    info.textContent = 'v3 | ' + Math.round((Date.now() - t0) / 1000) + 's | ' + done + '/' + total + (w.length ? ' | ' + w.join(', ') : '');
+  }, 500);
+
   function openCache() { return window.caches ? caches.open(CACHE).catch(function () { return null; }) : Promise.resolve(null); }
   function download(url) {
     var ctl = window.AbortController ? new AbortController() : null, timer;
@@ -51,16 +61,19 @@
     }).then(function (b) { clearTimeout(timer); return b; }, function (e) { clearTimeout(timer); throw e; });
   }
   function retry(url, n) {
-    return download(url).catch(function (e) {
+    waiting[url] = n;
+    return download(n > 1 ? url + '?r=' + n : url).catch(function (e) {
       if (n >= 6) throw e;
       return new Promise(function (res) { setTimeout(res, 1000 * n); }).then(function () { return retry(url, n + 1); });
     });
   }
   function fetchBuf(url) {
+    waiting[url] = 1;
     return openCache().then(function (c) {
       return (c ? c.match(url) : Promise.resolve(null)).then(function (hit) {
-        if (hit) return hit.arrayBuffer();
+        if (hit) return hit.arrayBuffer().then(function (b) { delete waiting[url]; return b; });
         return retry(url, 1).then(function (b) {
+          delete waiting[url];
           if (c) c.put(url, new Response(b.slice(0))).catch(function () {});
           return b;
         });
@@ -115,6 +128,11 @@
         }
       })();
     });
+  }).then(function () {
+    // Let the screen repaint before game.js builds the city (this blocks the page for a while on phones).
+    clearInterval(watch); info.textContent = 'v3 | game.js';
+    setP(1, 'در حال ساخت شهر…');
+    return new Promise(function (res) { setTimeout(res, 300); });
   }).then(function () {
     return new Promise(function (res, rej) {
       var s = document.createElement('script'); s.src = 'js/game.js'; s.onload = res; s.onerror = function () { rej(new Error('game.js failed to load')); };
