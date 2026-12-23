@@ -1,0 +1,138 @@
+/* Garage, registration, upgrades, parking, locks and theft. */
+(function () {
+  'use strict';
+  var G = window.__mp; if (!G || !NET.me) return;
+  var mine = null, parkedCars = {}, offRoad = false, autoLock = true, prev = null;
+  var ERR = { insufficient_funds: 'پول کافی نداری', locked: 'قفل است؛ شیشه را بزن', too_soon: 'کمی صبر کن', too_far: 'خیلی دوری', in_use: 'دست کس دیگری است', max_level: 'آخرین سطح است', not_available: 'در دسترس نیست' };
+  function rpc(f, a) { return NET.sb.rpc(f, a).then(function (r) { if (r.error) throw r.error; return r.data; }); }
+  function fail(e) { G.toast(ERR[e.message] || 'خطا: ' + e.message, 3); }
+  function money(v) { NET.me.money = Number(v); G.setMoney(0); }
+  function find(id) { return G.V.find(function (c) { return c.srv && c.srv.id === id; }); }
+  function gone(c) { if (c && c !== G.player.car && G.V.indexOf(c) >= 0) G.removeV(c); }
+  function dress(c, v) {
+    c.srv = v; c.reg = true;
+    c.up = Object.assign({ turbo: 0, tire: 0, nos: 0 }, c.up || {}, v.up || {});
+    G.setPaint(c, v.color); G.setEng(c, v.eng || 0); if (v.tint !== null && v.tint !== undefined) G.applyTint(c, v.tint);
+  }
+  function build(v, x, z, h) {
+    var mi = G.MODS.findIndex(function (m) { return m.id === v.model; }); if (mi < 0) return null;
+    var c = G.makeCar(mi, v.color); G.place(c, x, z, h); c.type = 'parked'; dress(c, v); return c;
+  }
+
+  /* garage menu */
+  var btn = document.createElement('button'), box = document.createElement('div');
+  btn.textContent = 'گاراژ';
+  btn.style.cssText = 'position:fixed;top:30%;left:12px;z-index:60;font:600 14px Tahoma,sans-serif;padding:8px 14px;border:0;border-radius:10px;background:#000b;color:#fff';
+  box.style.cssText = 'position:fixed;inset:8% 15%;z-index:70;display:none;overflow:auto;direction:rtl;background:#0b1118ee;color:#fff;border-radius:14px;padding:14px;font:14px Tahoma,sans-serif';
+  document.body.appendChild(btn); document.body.appendChild(box);
+  ['touchstart', 'touchmove', 'touchend', 'pointerdown', 'mousedown'].forEach(function (t) { box.addEventListener(t, function (e) { e.stopPropagation(); }); });
+  function item(text, fn) {
+    var b = document.createElement('button'); b.textContent = text;
+    b.style.cssText = 'display:block;width:100%;margin:5px 0;padding:10px;border:0;border-radius:8px;font:inherit';
+    b.onclick = fn; box.appendChild(b);
+  }
+  function open() {
+    rpc('get_me').then(function (me) {
+      NET.me.vehicles = me.vehicles; box.textContent = ''; box.style.display = 'block';
+      item('بستن', function () { box.style.display = 'none'; });
+      item('قفل خودکار هنگام پیاده شدن: ' + (autoLock ? 'روشن' : 'خاموش'), function () { autoLock = !autoLock; open(); });
+      if (!me.vehicles.length) item('هنوز ماشینی ثبت نکرده‌ای', function () {});
+      me.vehicles.forEach(function (v) {
+        var m = G.MODS.find(function (x) { return x.id === v.model; });
+        if (m) item('اسپان ' + (m.name || v.model), function () { spawn(v); });
+      });
+    }).catch(fail);
+  }
+  btn.onclick = open;
+  function spawn(v) {
+    var P = G.player; if (P.mode !== 'foot') return G.toast('اول پیاده شو', 2);
+    var s = G.laneSpot(G.LANE); if (!s) return;
+    rpc('spawn_vehicle', { p_vehicle_id: v.id }).then(function (d) {
+      gone(mine); gone(find(v.id));
+      mine = build(d, s.x, s.z, s.h); if (!mine) return;
+      mine.ctl = true; offRoad = false;
+      P.pos.x = s.x + Math.cos(s.h) * 2.5; P.pos.z = s.z - Math.sin(s.h) * 2.5;
+      box.style.display = 'none';
+    }).catch(fail);
+  }
+
+  /* register the car you are using */
+  var registering = false;
+  window.__register = function (c) {
+    if (registering || c.srv && !c.stolen) return; registering = true;
+    var p = c.stolen ? rpc('register_stolen_vehicle', { p_vehicle_id: c.srv.id }) : rpc('register_npc_vehicle', { p_model: c.model.id, p_color: c.paintHex });
+    p.then(function (d) {
+      money(d.money); c.stolen = false; dress(c, d.vehicle); c.ctl = true; mine = c; G.toast('ماشین ثبت شد', 3);
+      return rpc('spawn_vehicle', { p_vehicle_id: d.vehicle.id });
+    }).catch(fail).then(function () { registering = false; });
+  };
+  /* upgrades of a registered car are charged and saved by the server */
+  window.__up = function (c, kind, value) {
+    if (!c.srv || c.stolen || !/^(paint|tint|eng|turbo|tire|nos)$/.test(kind)) return false;
+    rpc('buy_upgrade', { p_vehicle_id: c.srv.id, p_kind: kind, p_value: Number(value) || 0 })
+      .then(function (d) { money(d.money); dress(c, d.vehicle); G.sfxCash(); G.toast('انجام شد', 2); }).catch(fail);
+    return true;
+  };
+
+  /* getting in: locks, theft, taking back your own parked car */
+  var passing = false;
+  window.__enter = function (c) {
+    if (passing || !c.srv || c.ctl || c.stolen) return false;
+    if (c.owner && c.owner !== NET.me.id && c.locked) { G.toast(ERR.locked, 2); return true; }
+    var own = !c.owner || c.owner === NET.me.id;
+    rpc(own ? 'spawn_vehicle' : 'report_theft', { p_vehicle_id: c.srv.id }).then(function () {
+      if (own) { c.ctl = true; mine = c; } else { c.stolen = true; c.ctl = true; delete parkedCars[c.srv.id]; }
+      passing = true; G.startEnter(c); passing = false;
+    }).catch(fail);
+    return true;
+  };
+  window.__glass = function (c) {
+    if (c.srv && c.locked && c.owner !== NET.me.id) rpc('break_lock', { p_vehicle_id: c.srv.id }).then(function () { c.locked = false; G.toast('قفل شکست', 2); }).catch(fail);
+  };
+
+  /* parked cars of other online players */
+  function refresh() {
+    rpc('get_parked').then(function (list) {
+      var seen = {};
+      list.forEach(function (v) {
+        if (v.owner === NET.me.id) return;
+        seen[v.id] = 1;
+        var c = parkedCars[v.id] || (parkedCars[v.id] = build(v, v.x, v.z, v.h));
+        if (c) { c.owner = v.owner; c.locked = v.locked; }
+      });
+      Object.keys(parkedCars).forEach(function (id) { if (!seen[id]) { gone(parkedCars[id]); delete parkedCars[id]; } });
+    }).catch(function () {});
+  }
+  NET.sb.realtime.setAuth().then(function () {
+    NET.sb.channel('user:' + NET.me.id, { config: { private: true } })
+      .on('broadcast', { event: 'stolen' }, function (m) { G.toast('ماشینت دزدیده شد!', 5); var c = find(m.payload.vehicle_id); if (c) { c.ctl = false; gone(c); } })
+      .on('broadcast', { event: 'vehicle_lost' }, function () { G.toast('ماشین دزدیده‌شده به نام دیگری ثبت شد', 5); })
+      .on('broadcast', { event: 'vehicle_reclaimed' }, function (m) { var c = find(m.payload.vehicle_id); if (c) { c.srv = null; c.stolen = c.ctl = false; } })
+      .subscribe();
+  });
+
+  /* position reports, parking on exit, wrecks */
+  setInterval(function () {
+    var P = G.player, c = P.mode === 'car' ? P.car : null;
+    if (prev && !c && P.mode === 'foot') {
+      var o = prev; prev = null;
+      if (o.srv && o.ctl && !o.stolen && !o.dead) rpc('report_pos', { p_token: NET.token, p_x: P.pos.x, p_y: P.pos.y, p_z: P.pos.z, p_speed: 0, p_vehicle_id: o.srv.id })
+        .then(function () { return rpc('park_vehicle', { p_vehicle_id: o.srv.id, p_x: o.pos.x, p_y: o.pos.y, p_z: o.pos.z, p_h: o.h, p_locked: autoLock }); })
+        .then(function () { o.ctl = false; o.locked = autoLock; o.owner = NET.me.id; }).catch(fail);
+    }
+    if (c) prev = c;
+    if (c && c.dead && c.srv && c.ctl) { c.ctl = false; rpc('destroy_vehicle', { p_vehicle_id: c.srv.id }).catch(function () {}); }
+  }, 500);
+  setInterval(function () {
+    var P = G.player, c = P.mode === 'car' ? P.car : null;
+    if (P.mode !== 'foot' && !c) { offRoad = true; return; }
+    if (c && !(c.srv && c.ctl)) { offRoad = true; return; } /* unregistered cars are not reported */
+    var ready = offRoad ? (c ? Promise.resolve() : rpc('spawn_on_foot')) : Promise.resolve();
+    offRoad = false;
+    var p = c ? c.pos : P.pos;
+    ready.then(function () {
+      return rpc('report_pos', { p_token: NET.token, p_x: p.x, p_y: p.y, p_z: p.z, p_speed: c ? Math.min(999, Math.hypot(c.vx, c.vz)) : 0, p_vehicle_id: c ? c.srv.id : null });
+    }).then(function (r) { if (r && r.ok === false) location.reload(); }).catch(function () {});
+  }, 2000);
+  setInterval(refresh, 8000); refresh(); open();
+})();

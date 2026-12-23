@@ -775,7 +775,7 @@ function trafficAI(c,dt){
 
 /* ---------- enter / exit / break window ---------- */
 function ejectDriver(c){c.g.updateMatrixWorld(true);spawnDriver(c,c.g.localToWorld(c.seat.clone()),c.g.localToWorld(c.out.clone()))}
-function startEnter(c){
+function startEnter(c){if(window.__enter&&window.__enter(c))return;
   if(c.rider&&!c.riderGone){c.riderGone=true;c.rider.g.visible=false;spawnCop(c)}
   c.runaway=false;c.g.updateMatrixWorld(true);const jack=c.type==='traffic'&&c.hasDriver;c.jacked=jack;c.hasDriver=false;c.type='locked';c.v=0;c.vx=c.vz=0;c.pending=null;
   player.mode='anim';player.anim={kind:'in',car:c,t:0,from:player.pos.clone(),fromRot:player.facing,opened:false,drv:false};syncWeapon();
@@ -841,7 +841,7 @@ function applyHit(hit,dir,dmg,by){
   if(hit.type==='npc'){damageNPC(hit.n,dmg*(hit.zone==='head'?3:hit.zone==='leg'?.7:1),pt,dir,by)}
   else if(hit.type==='car'){const c=hit.c;c.g.updateMatrixWorld(true);const lp=c.g.worldToLocal(pt.clone()),ln=c.g.worldToLocal(pt.clone().add(hit.nrm)).sub(lp),gl=c.glass.indexOf(hit.mesh)>=0;
     if(!(gl&&(c.shattered||!hit.mesh.visible)))addDecal(c,lp,ln,gl?1:0,gl?.17:.055);emit('spark',pt,4,2.5,1.5,.035,.25,9);tone(.18*att(camDist(pt)),.06,2400,1200,'square');
-    damageCar(c,dmg*.06,null,dir,false,pt);if(gl)glassHit(c,false,pt,hit.mesh);
+    damageCar(c,dmg*.06,null,dir,false,pt);if(gl){glassHit(c,false,pt,hit.mesh);if(by&&window.__glass)window.__glass(c)}
     if(by){if(c.type==='police'||c.type==='cooldown')crime(2);else if(c.type==='traffic')crime(1)}
     if(c.type==='traffic'&&c.hasDriver){c.fear=Math.min(1.2,c.fear+.3);if(c.armedDriver)c.hostile=30;
       const lp2=c.g.worldToLocal(pt.clone());if(gl&&lp2.x>.1&&lp2.y>.75){c.dShots++;c.fear=1.2;if(c.dShots>=2)abandonCar(c)}}}
@@ -1004,7 +1004,7 @@ function buildKit(c){if(c.kit){c.g.remove(c.kit);c.kit.traverse(o=>{if(o.geometr
   if(U.skirt){for(const sd of[-1,1])bx(.07,.13,len,cb,sd*(hw-.03),.27,zc,g);bx(hw*1.7,.035,.32,cb,0,.14,zf-.12,g);bx(hw*1.4,.05,.25,cb,0,.2,zr+.1,g)}
   if(U.neon>=0){const nm=new THREE.MeshBasicMaterial({color:NEONS[U.neon]});for(const sd of[-1,1])bx(.05,.03,len,nm,sd*(hw-.2),.1,zc,g);bx(hw*1.5,.03,.05,nm,0,.1,zf-.5,g);bx(hw*1.5,.03,.05,nm,0,.1,zr+.5,g)}
   c.g.add(g);c.kit=g}
-function buyUp(c,k){const U=Object.assign({},UP0,c.up||{});
+function buyUp(c,k){if(window.__up&&window.__up(c,k))return;const U=Object.assign({},UP0,c.up||{});
   if(UPG[k]){const u=UPG[k],l=U[k];if(l>=u.p.length)return;if(!spend(u.p[l]))return;U[k]=l+1}
   applyUp(c,U)}
 function buildGarage(c){const U=Object.assign({},UP0,c.up||{}),cost=Math.round(80+100*(1-c.hp/c.hpMax)*4),dmg=c.hp<c.hpMax-1||c.shattered||c.dents>0,el=[600,1200,2000];
@@ -1019,12 +1019,13 @@ function buildGarage(c){const U=Object.assign({},UP0,c.up||{}),cost=Math.round(8
    '<button data-a="close" class="gx">بستن</button>'}
 function spend(x){if(money<x){toast('پول کافی نداری',2);return false}setMoney(-x);sfxCash();return true}
 $('garage').addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t)return;const c=player.car,a=t.dataset.a,v=+t.dataset.v;if(a==='close'||!c){menuOpen=false;$('garage').style.display='none';return}
-  if(a==='paint'&&c.paintHex!==v&&spend(150))setPaint(c,v);
+  if(window.__up&&window.__up(c,a,v)){}
+  else if(a==='paint'&&c.paintHex!==v&&spend(150))setPaint(c,v);
   else if(a==='tint'&&c.tint!==v&&spend(100))applyTint(c,v);
   else if(a==='up')buyUp(c,t.dataset.k);
   else if(a==='repair'){if(c.hp<c.hpMax-1||c.shattered||c.dents>0){if(spend(Math.round(80+100*(1-c.hp/c.hpMax)*4)))repairCar(c)}}
   else if(a==='eng'){if(c.eng<3){const el=[600,1200,2000];if(spend(el[c.eng]))setEng(c,c.eng+1)}}
-  else if(a==='reg'&&!c.reg){if(spend(250)){for(const o of V)o.reg=false;c.reg=true;toast('ماشین ثبت شد! از این به بعد اول بازی همین میاد',4)}}
+  else if(a==='reg'&&!c.reg){window.__register&&window.__register(c)}
   if(c.reg)updateReg(c);buildGarage(c);updateBars()});
 bind('bMsl',()=>{mslReq=true});bind('bLock',()=>toggleLock());addEventListener('keydown',e=>{if(e.code==='KeyL')toggleLock()});
 bind('bGarage',()=>{const c=player.car;if(player.mode==='car'&&c&&Math.abs(c.v)<2&&!c.dead){menuOpen=true;buildGarage(c);$('garage').style.display='block'}});
@@ -1940,7 +1941,7 @@ for(let i=0;i<34;i++)addSoldier();spawnBaseVehicles();spawnBaseAir();
 drawStars();setMoney(0);updateBars();syncWeapon();toast('نزدیک ماشین قرمز برو و «سوار شو» رو بزن. ماشین گرون‌قیمت‌ها قفلن!',7);
 setTimeout(()=>{const e=$('credit');if(e)e.style.opacity=0},10000);
 requestAnimationFrame(loop);
-window.__mp={scene,makeHuman,makeCar,pose,MODS,V,player,hurt,damageCar,tracer,flash,sfxShot,sfxHit,sfxCrash,emit,camDist,attachGun,shops,toast,sfxCash,setMoney,syncWeapon,NPC,addNPC,removeNPC,removeV,place,damageNPC,explodeCar};
+window.__mp={scene,makeHuman,makeCar,pose,MODS,V,player,hurt,damageCar,tracer,flash,sfxShot,sfxHit,sfxCrash,emit,camDist,attachGun,shops,toast,sfxCash,setMoney,syncWeapon,NPC,addNPC,removeNPC,removeV,place,damageNPC,explodeCar,laneSpot,LANE,setEng,setPaint,applyTint,startEnter};
 window.__game={V,NPC,player,cam,shops,get wanted(){return wanted},get state(){return state},keys,joy,startEnter,startBreak,interactTarget,fire,castRay,damageCar,hurt,killNPC,explodeCar,crime,syncWeapon,MODS,makeCar,place,dentCar,shatterGlass,enemyShoot,applyHit,AIR,MSL,MI,inBase,startAir,airDirector,get baseAlert(){return baseAlert},crimeMil,makeAir,CH,SET,COOL,startMission,get mis(){return mis},setWanted,spawnCheatCar,explodeAt,POL,NIGHT,missionEnd,curPos};
 })();
 

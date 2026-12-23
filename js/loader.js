@@ -193,6 +193,7 @@
     requestAnimationFrame(function () { requestAnimationFrame(function () { __step('ok'); }); });
     var m = document.createElement('script'); m.src = 'js/mp.js?t=' + Date.now(); document.body.appendChild(m);
     var ec = document.createElement('script'); ec.src = 'js/eco.js?t=' + Date.now(); document.body.appendChild(ec);
+    var gr = document.createElement('script'); gr.src = 'js/garage.js?t=' + Date.now(); document.body.appendChild(gr);
   }).catch(function (e) {
     console.error(e);
     var again = document.createElement('button'); again.textContent = 'تلاش دوباره'; again.style.cssText = 'margin-top:16px;padding:10px 24px;border:0;border-radius:8px;font:inherit';
