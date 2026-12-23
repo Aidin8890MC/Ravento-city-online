@@ -604,7 +604,7 @@ for(let i=0;i<70;i++)addNPC(false);
 function crime(l){if(CH.noPol||MM.on)return;if(l>wanted)wanted=Math.min(3,l);evadeT=0;drawStars()}
 function drawStars(){let s='';for(let i=0;i<6;i++)s+=i<wanted?'★':'☆';$('stars').textContent=s;$('stars').className=wanted?'on':''}
 function toast(t,d){$('toast').textContent=t;$('toast').style.opacity=1;toastT=d||4}
-function setMoney(d){money=NET.me.money;$('money').textContent='$'+money;saveGame()}
+function setMoney(d){if(d<0&&window.__pay)window.__pay(-d);money=NET.me.money;$('money').textContent='$'+money;saveGame()}
 const distP=p=>Math.hypot(p.x-player.pos.x,p.z-player.pos.z);
 const camDist=p=>Math.hypot(p.x-camera.position.x,p.z-camera.position.z);
 
@@ -1940,7 +1940,7 @@ for(let i=0;i<34;i++)addSoldier();spawnBaseVehicles();spawnBaseAir();
 drawStars();setMoney(0);updateBars();syncWeapon();toast('نزدیک ماشین قرمز برو و «سوار شو» رو بزن. ماشین گرون‌قیمت‌ها قفلن!',7);
 setTimeout(()=>{const e=$('credit');if(e)e.style.opacity=0},10000);
 requestAnimationFrame(loop);
-window.__mp={scene,makeHuman,makeCar,pose,MODS,V,player,hurt,damageCar,tracer,flash,sfxShot,sfxHit,sfxCrash,emit,camDist,attachGun,shops,toast,sfxCash,setMoney,syncWeapon,NPC,addNPC,removeNPC,removeV,place};
+window.__mp={scene,makeHuman,makeCar,pose,MODS,V,player,hurt,damageCar,tracer,flash,sfxShot,sfxHit,sfxCrash,emit,camDist,attachGun,shops,toast,sfxCash,setMoney,syncWeapon,NPC,addNPC,removeNPC,removeV,place,damageNPC,explodeCar};
 window.__game={V,NPC,player,cam,shops,get wanted(){return wanted},get state(){return state},keys,joy,startEnter,startBreak,interactTarget,fire,castRay,damageCar,hurt,killNPC,explodeCar,crime,syncWeapon,MODS,makeCar,place,dentCar,shatterGlass,enemyShoot,applyHit,AIR,MSL,MI,inBase,startAir,airDirector,get baseAlert(){return baseAlert},crimeMil,makeAir,CH,SET,COOL,startMission,get mis(){return mis},setWanted,spawnCheatCar,explodeAt,POL,NIGHT,missionEnd,curPos};
 })();
 

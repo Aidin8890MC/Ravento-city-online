@@ -123,18 +123,67 @@
     return best === NET.me.id ? null : best;
   }
   function release() {
+    snap.clear();
     npcMap.forEach(function (n) { n.net = false; }); carMap.forEach(function (c) { c.net = false; c.cruise = 11; });
     npcMap.clear(); carMap.clear();
   }
+  var snap = new Map();
+  function frac(c) { return c.dead ? 0 : r2(Math.max(0, c.hp / c.hpMax)); }
+  function kill(o) { if (o.state !== 'dead') { var p = o.hm.g.position.clone(); p.y = 1; G.damageNPC(o, 999, p, new T.Vector3(0, 0, 1), false); } }
+  function hurtCar(c, f) { if (c.dead || !(f < frac(c))) return; if (f <= 0) G.explodeCar(c); else c.hp = f * c.hpMax; }
+  /* non-host: tell the host what I killed or damaged */
+  function report() {
+    var k = [], c = [];
+    npcMap.forEach(function (o, id) { if (o.state === 'dead' && o.to && !o.to[5]) k.push(id); });
+    carMap.forEach(function (o, id) { if (o.to && frac(o) < o.to[6] - .02) c.push([id, frac(o)]); });
+    if (k.length || c.length) emitNet('k', { to: host, k: k, c: c });
+  }
+  function onKill(m) {
+    var d = m.payload; if (d.to !== NET.me.id || !others[d.id]) return;
+    (d.k || []).forEach(function (id) { var o = snap.get(id); if (o && G.NPC.indexOf(o) >= 0) kill(o); });
+    (d.c || []).forEach(function (e) { var o = snap.get(e[0]); if (o && G.V.indexOf(o) >= 0) hurtCar(o, +e[1]); });
+  }
+  /* police: everyone shows everyone else's chasers (visual only) */
+  var cops = {};
+  function police() {
+    var near = function (p) { return dist(p.x, p.z) < 110; };
+    var c = G.V.filter(function (o) { return o.type === 'police' && o !== G.player.car && near(o.pos); }).slice(0, 6)
+      .map(function (o) { return ['c' + idOf(o), r2(o.pos.x), r2(o.pos.z), r2(o.h), o.model.id, o.paintHex]; });
+    var n = G.NPC.filter(function (o) { return o.state === 'cop' && near(o.hm.g.position); }).slice(0, 8)
+      .map(function (o) { var p = o.hm.g.position; return ['n' + idOf(o), r2(p.x), r2(p.z), r2(o.facing)]; });
+    if ((c.length || n.length) && Object.keys(others).length) emitNet('p', { l: c.concat(n) });
+  }
+  function onPolice(m) {
+    var d = m.payload; if (!others[d.id] || !Array.isArray(d.l)) return;
+    d.l.forEach(function (e) {
+      var key = d.id + e[0], q = cops[key];
+      if (!q) {
+        var car = e[4] ? mkCar(e[4], e[5]) : null, hum = e[4] ? null : G.makeHuman('police');
+        if (!car && !hum) return; if (hum) G.scene.add(hum.g);
+        q = cops[key] = { car: car, hum: hum, ph: 0 }; (car || hum).g.position.set(e[1], car ? 0 : .08, e[2]);
+      }
+      q.to = e; q.seen = performance.now();
+    });
+  }
+  function followPolice(k, dt) {
+    var now = performance.now();
+    Object.keys(cops).forEach(function (key) {
+      var q = cops[key]; if (now - q.seen > 1500) { if (q.car) dropCar(q.car); else G.scene.remove(q.hum.g); delete cops[key]; return; }
+      var g = (q.car || q.hum).g, dx = q.to[1] - g.position.x, dz = q.to[2] - g.position.z;
+      g.position.x += dx * k; g.position.z += dz * k; g.rotation.y = q.to[3];
+      if (q.hum) { var w = Math.min(1, Math.hypot(dx, dz) * 2); q.ph += dt * 14 * w; G.pose(q.hum, q.ph, w, 0); }
+    });
+  }
   function world() {
+    police(); if (host) report();
     var h = findHost(); if (h !== host) { release(); host = h; }
     if (host) { if (performance.now() - lastWorld > 3000) release(); return; }
     if (!Object.keys(others).some(function (id) { var o = others[id]; return o.to && dist(o.to.p[0], o.to.p[2]) < 180; })) return;
     var near = function (list, pos, r) { return list.filter(function (o) { var p = pos(o); return dist(p.x, p.z) < r; }).sort(function (a, b) { return dist(pos(a).x, pos(a).z) - dist(pos(b).x, pos(b).z); }).slice(0, 25); };
-    var n = near(G.NPC.filter(function (o) { return o.state === 'walk'; }), function (o) { return o.hm.g.position; }, NR)
-      .map(function (o) { var p = o.hm.g.position; return [idOf(o), r2(p.x), r2(p.z), r2(o.facing), r2(o.spd)]; });
-    var c = near(G.V.filter(isTraffic), function (o) { return o.pos; }, CR)
-      .map(function (o) { return [idOf(o), o.model.id, o.paintHex, r2(o.pos.x), r2(o.pos.z), r2(o.h)]; });
+    var n = near(G.NPC.filter(function (o) { return o.state === 'walk' || o.state === 'dead'; }), function (o) { return o.hm.g.position; }, NR)
+      .map(function (o) { var p = o.hm.g.position; snap.set(idOf(o), o); return [idOf(o), r2(p.x), r2(p.z), r2(o.facing), r2(o.spd), o.state === 'dead' ? 1 : 0]; });
+    var c = near(G.V.filter(function (o) { return isTraffic(o) || (snap.get(ids.get(o)) === o && o !== G.player.car && o.hp < o.hpMax); }), function (o) { return o.pos; }, CR)
+      .map(function (o) { snap.set(idOf(o), o); return [idOf(o), o.model.id, o.paintHex, r2(o.pos.x), r2(o.pos.z), r2(o.h), frac(o)]; });
     emitNet('n', { n: n, c: c });
   }
   function onWorld(msg) {
@@ -150,7 +199,7 @@
         if (!o) return;
         npcMap.set(e[0], o); used.add(o); o.net = true; o.hm.g.position.x = e[1]; o.hm.g.position.z = e[2];
       }
-      o.to = e; o.netSpd = e[4];
+      o.to = e; o.netSpd = e[4]; if (e[5]) kill(o);
     });
     npcMap.forEach(function (o, k) { if (!seen.has(k)) { npcMap.delete(k); if (o.state === 'walk') G.removeNPC(o); } });
     var made = 0; seen = new Set();
@@ -164,7 +213,7 @@
         made++; c = G.makeCar(mi, e[2]); G.place(c, e[3], e[4], e[5]); c.type = 'traffic'; c.hasDriver = true; c.cruise = 0; c.dir = { x: Math.sin(e[5]), z: Math.cos(e[5]) };
         c.net = true; carMap.set(e[0], c);
       }
-      c.to = e;
+      c.to = e; hurtCar(c, e[6]);
     });
     carMap.forEach(function (c, k) { if (!seen.has(k)) { carMap.delete(k); if (isTraffic(c)) G.removeV(c); } });
     /* drop local-only ones close to me */
@@ -206,7 +255,7 @@
     for (var a = -1; a <= 1; a++) for (var b = -1; b <= 1; b++) want['cell:' + (cx + a) + ':' + (cz + b)] = 1;
     myCell = 'cell:' + cx + ':' + cz;
     Object.keys(want).forEach(function (t) {
-      if (!chans[t]) chans[t] = sb.channel(t, { config: { private: true, broadcast: { self: false } } }).on('broadcast', { event: 's' }, onState).on('broadcast', { event: 'f' }, onShot).on('broadcast', { event: 'h' }, onHit).on('broadcast', { event: 'n' }, onWorld).subscribe();
+      if (!chans[t]) chans[t] = sb.channel(t, { config: { private: true, broadcast: { self: false } } }).on('broadcast', { event: 's' }, onState).on('broadcast', { event: 'f' }, onShot).on('broadcast', { event: 'h' }, onHit).on('broadcast', { event: 'n' }, onWorld).on('broadcast', { event: 'k' }, onKill).on('broadcast', { event: 'p' }, onPolice).subscribe();
     });
     Object.keys(chans).forEach(function (t) { if (!want[t]) { sb.removeChannel(chans[t]); delete chans[t]; } });
   }
@@ -227,7 +276,7 @@
       if (o.car) { collide(o, now); if (d.x && Math.random() < .2) G.emit('fire', p.clone().setY(p.y + 1), 3, 2, 2, .5, .7, -2); }
       o.tag.position.set(p.x, p.y + (o.car ? 2.4 : 2.3), p.z);
     });
-    follow(1 - Math.exp(-dt * 8));
+    follow(1 - Math.exp(-dt * 8)); followPolice(1 - Math.exp(-dt * 8), dt);
     requestAnimationFrame(frame);
   }
 

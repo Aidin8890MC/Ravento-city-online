@@ -8,6 +8,11 @@
   function rpc(f, a) { return NET.sb.rpc(f, a).then(function (r) { if (r.error) throw r.error; return r.data; }); }
   function money(v) { NET.me.money = Number(v); G.setMoney(0); }
 
+  var pending = 0;
+  window.__pay = function (x) {
+    NET.me.money = Math.max(0, Number(NET.me.money) - x); pending++;
+    rpc('spend_money', { p_amount: Math.min(5000, Math.round(x)) }).then(function (v) { if (--pending === 0) money(v); }).catch(function (e) { pending--; fail(e); });
+  };
   window.__claim = function (kind) { rpc('claim_income', { p_kind: kind }).then(function (d) { money(d && d.money !== undefined ? d.money : d); G.sfxCash(); }).catch(fail); };
   window.__rob = function (s) {
     rpc('rob_shop', { p_idx: G.shops.indexOf(s) }).then(function (d) {
