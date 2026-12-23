@@ -3,7 +3,7 @@
   'use strict';
   var G = window.__mp; if (!G || !NET.me) return;
   var mine = null, parkedCars = {}, offRoad = false, autoLock = true, prev = null;
-  var ERR = { insufficient_funds: 'پول کافی نداری', locked: 'قفل است؛ شیشه را بزن', too_soon: 'کمی صبر کن', too_far: 'خیلی دوری', in_use: 'دست کس دیگری است', max_level: 'آخرین سطح است', not_available: 'در دسترس نیست' };
+  var ERR = { insufficient_funds: 'پول کافی نداری', locked: 'قفل است؛ شیشه را بزن', too_soon: 'کمی صبر کن', too_far: 'خیلی دوری', in_use: 'دست کس دیگری است', max_level: 'آخرین سطح است', not_available: 'در دسترس نیست', garage_wait: 'هر ۱۰ دقیقه یک بار می‌توانی ماشین انتخاب کنی' };
   function rpc(f, a) { return NET.sb.rpc(f, a).then(function (r) { if (r.error) throw r.error; return r.data; }); }
   function fail(e) { G.toast(ERR[e.message] || 'خطا: ' + e.message, 3); }
   function money(v) { NET.me.money = Number(v); G.setMoney(0); }
@@ -47,11 +47,21 @@
   function spawn(v) {
     var P = G.player; if (P.mode !== 'foot') return G.toast('اول پیاده شو', 2);
     var s = G.laneSpot(G.LANE); if (!s) return;
-    rpc('spawn_vehicle', { p_vehicle_id: v.id }).then(function (d) {
-      gone(mine); gone(find(v.id));
-      mine = build(d, s.x, s.z, s.h); if (!mine) return;
+    var old = find(v.id);
+    if (old && old.dead) return G.toast('این ماشین منفجر شده؛ یک بار خارج شو و دوباره بیا', 4);
+    rpc('garage_spawn', { p_vehicle_id: v.id }).then(function (d) {
+      /* the previous car stays where it was left, so it can be stolen */
+      if (old && G.V.indexOf(old) >= 0) { mine = old; G.place(mine, s.x, s.z, s.h); mine.vx = mine.vz = mine.v = 0; dress(mine, d); }
+      else mine = build(d, s.x, s.z, s.h);
+      if (!mine) return;
+      mine.owner = NET.me.id; mine.type = 'parked';
       mine.ctl = true; offRoad = false;
       P.pos.x = s.x + Math.cos(s.h) * 2.5; P.pos.z = s.z - Math.sin(s.h) * 2.5;
+      /* park it right away: others see it even before you get in */
+      var car = mine;
+      rpc('report_pos', { p_token: NET.token, p_x: P.pos.x, p_y: P.pos.y, p_z: P.pos.z, p_speed: 0, p_vehicle_id: null })
+        .then(function () { return rpc('park_vehicle', { p_vehicle_id: car.srv.id, p_x: car.pos.x, p_y: car.pos.y, p_z: car.pos.z, p_h: car.h, p_locked: autoLock }); })
+        .then(function () { car.ctl = false; car.locked = autoLock; }).catch(fail);
       box.style.display = 'none';
     }).catch(fail);
   }
@@ -77,6 +87,7 @@
   /* getting in: locks, theft, taking back your own parked car */
   var passing = false;
   window.__enter = function (c) {
+    if (c.ghost) { window.__take(c); return false; }
     if (passing || !c.srv || c.ctl || c.stolen) return false;
     if (c.owner && c.owner !== NET.me.id && c.locked) { G.toast(ERR.locked, 2); return true; }
     var own = !c.owner || c.owner === NET.me.id;
@@ -111,6 +122,12 @@
       .subscribe();
   });
 
+  NET.sb.realtime.setAuth().then(function () {
+    var soon = function () { setTimeout(refresh, 300); };
+    var w = NET.sb.getChannels().find(function (x) { return x.topic === 'realtime:world'; });
+    if (!w) NET.sb.channel('world', { config: { private: true } }).on('broadcast', { event: 'parked' }, soon).on('broadcast', { event: 'unlocked' }, soon).on('broadcast', { event: 'destroyed' }, soon).subscribe();
+  });
+
   /* position reports, parking on exit, wrecks */
   setInterval(function () {
     var P = G.player, c = P.mode === 'car' ? P.car : null;
@@ -125,7 +142,7 @@
   }, 500);
   setInterval(function () {
     var P = G.player, c = P.mode === 'car' ? P.car : null;
-    if (P.mode !== 'foot' && !c) { offRoad = true; return; }
+    if (P.mode !== 'foot' && !c) { if (P.mode !== 'anim') offRoad = true; return; }
     if (c && !(c.srv && c.ctl)) { offRoad = true; return; } /* unregistered cars are not reported */
     var ready = offRoad ? (c ? Promise.resolve() : rpc('spawn_on_foot')) : Promise.resolve();
     offRoad = false;

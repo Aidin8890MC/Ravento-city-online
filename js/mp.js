@@ -19,12 +19,17 @@
     var c = G.makeCar(mi, color), k = G.V.indexOf(c); if (k >= 0) G.V.splice(k, 1);
     return c;
   }
-  function dropCar(c) { if (c) { G.scene.remove(c.g); c.mats.forEach(function (x) { x.dispose(); }); } }
+  function dropCar(c) {
+    if (!c || c === G.player.car) return;
+    if (G.V.indexOf(c) >= 0) G.removeV(c); else { G.scene.remove(c.g); c.mats.forEach(function (x) { x.dispose(); }); }
+  }
   /* the car a player left behind */
   function parked(o, v) {
     var key = v ? v.m + ':' + v.c : '';
-    if (key !== o.pkey) { dropCar(o.park); o.park = v ? mkCar(v.m, v.c) : null; o.pkey = key; }
-    if (o.park) { o.park.g.position.fromArray(v.p); o.park.g.rotation.y = v.h; }
+    if (key !== o.pkey) { dropCar(o.park); o.park = v ? mkCar(v.m, v.c) : null; o.pkey = key;
+      /* a real car: solid, can be shot and taken */
+      if (o.park) { G.V.push(o.park); o.park.type = 'parked'; o.park.reg = true; o.park.ghost = o.uid; } }
+    if (o.park && o.park !== G.player.car) G.place(o.park, v.p[0], v.p[2], v.h);
   }
   function drop(o) {
     if (o.car) { G.scene.remove(o.car.g); o.car.mats.forEach(function (m) { m.dispose(); }); o.car = null; }
@@ -35,7 +40,7 @@
   function onState(m) {
     var d = m.payload; if (!d || d.id === NET.me.id || !Array.isArray(d.p)) return;
     var o = others[d.id];
-    if (!o) { o = others[d.id] = { tag: label(String(d.u).slice(0, 16)), car: null, hum: null, key: '', ph: 0 }; G.scene.add(o.tag); }
+    if (!o) { o = others[d.id] = { uid: d.id, tag: label(String(d.u).slice(0, 16)), car: null, hum: null, key: '', ph: 0 }; G.scene.add(o.tag); }
     var key = d.m ? d.m + ':' + d.c : 'foot';
     if (key !== o.key) {
       drop(o); o.key = key;
@@ -93,6 +98,10 @@
   function collide(o, now) {
     var P = G.player, g = o.car.g.position;
     if (P.mode === 'foot') {
+      if (Math.abs(P.pos.y - g.y) < 2) ends(g.x, g.z, o.car.g.rotation.y).forEach(function (e) {
+        var dx = P.pos.x - e[0], dz = P.pos.z - e[1], l = Math.hypot(dx, dz) || .01;
+        if (l < 1.3) { P.pos.x = e[0] + dx / l * 1.3; P.pos.z = e[1] + dz / l * 1.3; }
+      });
       var sp = Math.hypot(o.vx || 0, o.vz || 0);
       if (sp > 5 && now - lastBump > 900 && Math.hypot(P.pos.x - g.x, P.pos.z - g.z) < 1.7) { lastBump = now; G.hurt(Math.min(90, sp * 4)); }
       return;
@@ -234,6 +243,17 @@
     });
   }
 
+  window.__forget = function () { lastCar = null; };
+  window.__take = function (c) {
+    var o = others[c.ghost]; if (o && o.park === c) o.park = null; /* keep pkey so it is not rebuilt */
+    emitNet('t', { to: c.ghost }); c.ghost = null; c.reg = false;
+  };
+  function onTake(m) {
+    var d = m.payload; if (d.to !== NET.me.id || !lastCar || lastCar === G.player.car) return;
+    if (G.V.indexOf(lastCar) >= 0) G.removeV(lastCar);
+    lastCar = null;
+  }
+
   function send() {
     var ch = chans[myCell], P = G.player, now = performance.now();
     if (!ch || ch.state !== 'joined' || (P.mode !== 'car' && P.mode !== 'foot')) return;
@@ -242,7 +262,7 @@
     if (c) { d.m = c.model.id; d.c = c.paintHex; d.rx = r2(c.g.rotation.x); d.rz = r2(c.g.rotation.z); if (c.dead) d.x = 1; lastCar = c; }
     else {
       d.w = P.weapon;
-      if (lastCar && !lastCar.srv && !lastCar.dead && G.V.indexOf(lastCar) >= 0) d.v = { m: lastCar.model.id, c: lastCar.paintHex, p: [r2(lastCar.pos.x), r2(lastCar.pos.y), r2(lastCar.pos.z)], h: r2(lastCar.g.rotation.y) };
+      if (lastCar && (!lastCar.srv || lastCar.stolen) && !lastCar.dead && G.V.indexOf(lastCar) >= 0) d.v = { m: lastCar.model.id, c: lastCar.paintHex, p: [r2(lastCar.pos.x), r2(lastCar.pos.y), r2(lastCar.pos.z)], h: r2(lastCar.g.rotation.y) };
     }
     var key = JSON.stringify(d); if (key === lastKey && now - lastSend < 1000) return;
     lastKey = key; lastSend = now;
@@ -255,7 +275,7 @@
     for (var a = -1; a <= 1; a++) for (var b = -1; b <= 1; b++) want['cell:' + (cx + a) + ':' + (cz + b)] = 1;
     myCell = 'cell:' + cx + ':' + cz;
     Object.keys(want).forEach(function (t) {
-      if (!chans[t]) chans[t] = sb.channel(t, { config: { private: true, broadcast: { self: false } } }).on('broadcast', { event: 's' }, onState).on('broadcast', { event: 'f' }, onShot).on('broadcast', { event: 'h' }, onHit).on('broadcast', { event: 'n' }, onWorld).on('broadcast', { event: 'k' }, onKill).on('broadcast', { event: 'p' }, onPolice).subscribe();
+      if (!chans[t]) chans[t] = sb.channel(t, { config: { private: true, broadcast: { self: false } } }).on('broadcast', { event: 's' }, onState).on('broadcast', { event: 'f' }, onShot).on('broadcast', { event: 'h' }, onHit).on('broadcast', { event: 'n' }, onWorld).on('broadcast', { event: 'k' }, onKill).on('broadcast', { event: 'p' }, onPolice).on('broadcast', { event: 't' }, onTake).subscribe();
     });
     Object.keys(chans).forEach(function (t) { if (!want[t]) { sb.removeChannel(chans[t]); delete chans[t]; } });
   }
