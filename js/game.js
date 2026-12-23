@@ -566,7 +566,7 @@ function bloodPool(x,z,s){let m=POOL[poolI%16];if(!m){m=new THREE.Mesh(new THREE
 
 /* ---------- player / state ---------- */
 const WEAPONS=[{name:'تپانچه',rate:.3,dmg:36,mag:15,spread:.004,auto:false,kick:.2},{name:'مسلسل',rate:.085,dmg:15,mag:35,spread:.016,auto:true,kick:.07}];
-const player={hum:makeHuman('male',{id:99,shift:0,hue:0,tint:.5,val:1.15}),pos:null,facing:0,mode:'foot',car:null,anim:null,ph:0,speed:0,hp:100,kick:0,punch:0,weapon:-1,ammo:[15,35],reload:0,cd:0,hurtT:0,rob:null,fireLatch:false};
+const player={hum:makeHuman('male',{id:99,shift:0,hue:0,tint:.5,val:1.15}),pos:null,facing:0,mode:'foot',car:null,anim:null,ph:0,speed:0,hp:100,kick:0,punch:0,weapon:-1,ammo:[0,0],reload:0,cd:0,hurtT:0,rob:null,fireLatch:false};
 player.pos=player.hum.g.position;scene.add(player.hum.g);player.gun=attachGun(player.hum);
 const fpG=new THREE.Group();fpG.position.set(.17,-.17,-.42);fpG.rotation.y=PI;camera.add(fpG);const fpGuns=[buildGun(0),buildGun(1)];fpGuns.forEach(g=>{g.visible=false;fpG.add(g)});
 const NEONS=[0x2DD4BF,0xff2d6f,0x3b82f6,0xa855f7,0xfacc15,0x22c55e,0xf8fafc,0xff7a18],UP0={turbo:0,tire:0,armor:0,nos:0,spoiler:0,skirt:0,neon:-1};
@@ -780,7 +780,7 @@ function startEnter(c){
   c.runaway=false;c.g.updateMatrixWorld(true);const jack=c.type==='traffic'&&c.hasDriver;c.jacked=jack;c.hasDriver=false;c.type='locked';c.v=0;c.vx=c.vz=0;c.pending=null;
   player.mode='anim';player.anim={kind:'in',car:c,t:0,from:player.pos.clone(),fromRot:player.facing,opened:false,drv:false};syncWeapon();
   for(let i=NPC.length-1;i>=0;i--)if(NPC[i].state==='cop')removeNPC(NPC[i]);
-  if(jack){crime(1);setMoney(200);toast('ماشین رو دزدیدی! پلیس میاد 🚨',4)}else if(c.police){crime(2)}}
+  if(jack){crime(1);window.__claim('jack');toast('ماشین رو دزدیدی! پلیس میاد 🚨',4)}else if(c.police){crime(2)}}
 function startExit(c){
   c.g.updateMatrixWorld(true);const h=player.hum.g,sp=Math.abs(c.v);const w=c.g.localToWorld(c.seat.clone());scene.add(h);h.position.set(w.x,w.y,w.z);h.rotation.set(0,c.h,0);
   c.doorT=1;
@@ -1039,7 +1039,7 @@ function interactTarget(){let best=null,bd=1e9;
 function robUpdate(dt){const r=player.rob;if(!r){$('prog').style.display='none';return}
   if(player.mode!=='foot'||distP(r.s)>6){player.rob=null;$('prog').style.display='none';return}
   r.t+=dt;$('prog').style.display='block';$('progf').style.width=(r.t/2.4*100)+'%';
-  if(r.t>=2.4){const g=ri(500,1600);setMoney(g);sfxCash();r.s.cool=120;crime(2);alarmT=10;toast('دزدی موفق! +$'+g+' — پلیس میاد!',4);player.rob=null;$('prog').style.display='none'}}
+  if(r.t>=2.4){window.__rob(r.s);r.s.cool=120;crime(2);alarmT=10;toast('پلیس میاد!',2);player.rob=null;$('prog').style.display='none'}}
 
 /* ---------- player update ---------- */
 function playerUpdate(dt){
@@ -1069,7 +1069,7 @@ function playerUpdate(dt){
     // weapons
     player.cd-=dt;
     if(drawn){const W=WEAPONS[player.weapon];
-      if(player.reload>0){player.reload-=dt;if(player.reload<=0){player.ammo[player.weapon]=W.mag;syncWeapon()}}
+      if(player.reload>0){player.reload-=dt;if(player.reload<=0){window.__reload(player.weapon,W.mag)}}
       else if(fireHeld&&player.cd<=0&&player.ammo[player.weapon]>0&&state==='play'&&(W.auto||!player.fireLatch)){fire();player.fireLatch=true}
       if(!fireHeld)player.fireLatch=false}
     // interaction
@@ -1087,7 +1087,7 @@ function playerUpdate(dt){
     $('bAct').style.display='flex';$('bAct').textContent='پیاده شو';$('bGarage').style.display=(Math.abs(c.v)<2&&!c.dead)?'flex':'none';$('car-ui').style.display='flex';$('spd').textContent=Math.round(Math.abs(c.v)*3.6);
     {const hm=player.hum,dr=player.weapon>=0;if(dr){camera.getWorldDirection(_d);const phi=Math.asin(clamp(_d.y,-.9,.9));hm.armR.rotation.x=-(PI/2+phi)+player.kick;hm.armL.rotation.x=-1.1}else{hm.armR.rotation.x=-1.1;hm.armL.rotation.x=-1.1}
       player.kick=Math.max(0,player.kick-dt*2.2);player.cd-=dt;
-      if(dr){const W=WEAPONS[player.weapon];if(player.reload>0){player.reload-=dt;if(player.reload<=0){player.ammo[player.weapon]=W.mag;syncWeapon()}}
+      if(dr){const W=WEAPONS[player.weapon];if(player.reload>0){player.reload-=dt;if(player.reload<=0){window.__reload(player.weapon,W.mag)}}
         else if(fireHeld&&player.cd<=0&&player.ammo[player.weapon]>0&&state==='play'&&!c.dead&&(W.auto||!player.fireLatch)){fire();player.fireLatch=true}
         if(!fireHeld)player.fireLatch=false}}
     if(actReq&&state==='play')startExit(c);missionUpdate(dt);
@@ -1134,7 +1134,7 @@ function wantedUpdate(dt){
   let near=999,cnt=0;for(const c of V)if(c.type==='police'){cnt++;const d=Math.hypot(c.pos.x-pp.x,c.pos.z-pp.z);near=Math.min(near,d);if(d>P.reloc)relocatePolice(c);c.maxV=polVmax(c)}
   if(wanted>0&&!CH.noPol){
     spawnT-=dt;const want=Math.min(P.cap,Math.round(P.cnt[wanted]*(NIGHT.f>.5?P.night:1)));if(cnt<want&&spawnT<=0){spawnPolice(cnt<2);spawnT=wanted>=3?1.4:2.2}
-    if(cnt>=Math.min(want,2)&&near>P.evD){evadeT+=dt;if(evadeT>P.evT){wanted--;evadeT=0;setMoney(150);hitCount=Math.max(0,hitCount-2);drawStars();toast(wanted?'یکم دور شدی…':'پلیس رو گم کردی! +$150',3);
+    if(cnt>=Math.min(want,2)&&near>P.evD){evadeT+=dt;if(evadeT>P.evT){wanted--;evadeT=0;window.__claim('evade');hitCount=Math.max(0,hitCount-2);drawStars();toast(wanted?'یکم دور شدی…':'پلیس رو گم کردی! +$150',3);
       if(!wanted)for(const c of V)if(c.type==='police')c.type='cooldown'}}else evadeT=0;
     if(player.mode==='car'&&player.car){const sp=Math.abs(player.car.v);if(sp<3&&near<12)bustHold+=dt;else bustHold=Math.max(0,bustHold-dt*2)}else bustHold=0;
   }
@@ -1709,7 +1709,7 @@ function startMission(k){
   else{let dest=null;for(let t=0;t<40;t++){const i=ri(-5,5),j=ri(-5,5),d=Math.hypot(i*C-m.x,j*C-m.z);if(d>350){dest={x:i*C,z:j*C};break}}dest=dest||{x:400,z:400};
     mis={type:'chase',dest,t:320,car:c};crime(2);toast('بار رو گرفتی ولی پلیس فهمید! برسونش مقصد',5)}
 }
-function missionEnd(ok,msg){const k=mis.type;if(ok){setMoney(MS[k].pay);sfxCash();COOL[k]=Date.now()+COOLMS;toast(msg+' +$'+MS[k].pay,5)}else toast(msg,4);mis=null;cpMark.forEach(m=>m.visible=false);$('mis').style.display='none';saveGame()}
+function missionEnd(ok,msg){const k=mis.type;if(ok){window.__claim('mission_'+k);COOL[k]=Date.now()+COOLMS;toast(msg,5)}else toast(msg,4);mis=null;cpMark.forEach(m=>m.visible=false);$('mis').style.display='none';saveGame()}
 function missionUpdate(dt){
   const near=nearMission(),bm=$('bMis');
   if(!mis&&near&&state==='play'&&!menuOpen){const k=near,left=coolLeft(k);bm.style.display='flex';bm.textContent=left>0?'تا '+Math.ceil(left/60000)+' دقیقه دیگه':(k==='race'?'شروع مسابقه':'برداشتن بار');bm.dataset.k=k}else bm.style.display='none';
@@ -1939,7 +1939,7 @@ for(let i=0;i<34;i++)addSoldier();spawnBaseVehicles();spawnBaseAir();
 drawStars();setMoney(0);updateBars();syncWeapon();toast('نزدیک ماشین قرمز برو و «سوار شو» رو بزن. ماشین گرون‌قیمت‌ها قفلن!',7);
 setTimeout(()=>{const e=$('credit');if(e)e.style.opacity=0},10000);
 requestAnimationFrame(loop);
-window.__mp={scene,makeHuman,makeCar,pose,MODS,V,player,hurt,damageCar,tracer,flash,sfxShot,sfxHit,sfxCrash,emit,camDist,attachGun};
+window.__mp={scene,makeHuman,makeCar,pose,MODS,V,player,hurt,damageCar,tracer,flash,sfxShot,sfxHit,sfxCrash,emit,camDist,attachGun,shops,toast,sfxCash,setMoney,syncWeapon};
 window.__game={V,NPC,player,cam,shops,get wanted(){return wanted},get state(){return state},keys,joy,startEnter,startBreak,interactTarget,fire,castRay,damageCar,hurt,killNPC,explodeCar,crime,syncWeapon,MODS,makeCar,place,dentCar,shatterGlass,enemyShoot,applyHit,AIR,MSL,MI,inBase,startAir,airDirector,get baseAlert(){return baseAlert},crimeMil,makeAir,CH,SET,COOL,startMission,get mis(){return mis},setWanted,spawnCheatCar,explodeAt,POL,NIGHT,missionEnd,curPos};
 })();
 

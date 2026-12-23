@@ -180,7 +180,9 @@
       var START = 'requestAnimationFrame(loop);\nwindow.__mp=';
       if (code.indexOf(START) >= 0) code = code.replace(START, 'window.__warm=(' + warmUp.toString() + ')(scene,camera,renderer).then(function(){requestAnimationFrame(loop)});\nwindow.__mp=');
       code = code.replace("antialias:true,powerPreference:'high-performance'", 'antialias:false');
-      s.src = URL.createObjectURL(new Blob([code + '\n;__step("end of game.js");'], { type: 'text/javascript' }));
+      // Same city on every device: seeded random (server world_seed) only while game.js builds the world.
+      var SEED = 'window.__rnd=Math.random;Math.random=(function(a){return function(){a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t^=t+Math.imul(t^t>>>7,61|t);return((t^t>>>14)>>>0)/4294967296}})(1447819767);';
+      s.src = URL.createObjectURL(new Blob([SEED + code + '\n;Math.random=window.__rnd;__step("end of game.js");'], { type: 'text/javascript' }));
       s.onload = function () { if (window.__mp) Promise.resolve(window.__warm).then(res, rej); else rej(new Error('game.js stopped with an error')); };
       s.onerror = function () { rej(new Error('game.js failed to load')); };
       document.body.appendChild(s);
@@ -190,6 +192,7 @@
     __step('first frame');
     requestAnimationFrame(function () { requestAnimationFrame(function () { __step('ok'); }); });
     var m = document.createElement('script'); m.src = 'js/mp.js?t=' + Date.now(); document.body.appendChild(m);
+    var ec = document.createElement('script'); ec.src = 'js/eco.js?t=' + Date.now(); document.body.appendChild(ec);
   }).catch(function (e) {
     console.error(e);
     var again = document.createElement('button'); again.textContent = 'تلاش دوباره'; again.style.cssText = 'margin-top:16px;padding:10px 24px;border:0;border-radius:8px;font:inherit';
