@@ -19,6 +19,34 @@
     var c = G.makeCar(mi, v.color); G.place(c, x, z, h); c.type = 'parked'; dress(c, v); return c;
   }
 
+  /* damage is shared through the server, and cleared when the owner comes back into the game */
+  var sent = {};
+  function hurtTo(c, hp) { if (typeof hp === 'number' && hp < c.hp / c.hpMax) c.hp = hp * c.hpMax; }
+  setInterval(function () {
+    G.V.forEach(function (c) {
+      if (!c.srv || !c.ctl) return;
+      var f = c.dead ? 0 : Math.round(Math.max(0, Math.min(1, c.hp / c.hpMax)) * 100) / 100, id = c.srv.id;
+      if (sent[id] === f || (sent[id] === undefined && f === 1)) return;
+      sent[id] = f; rpc('set_vehicle_hp', { p_vehicle_id: id, p_hp: f }).catch(function () { delete sent[id]; });
+    });
+  }, 700);
+
+  /* the car you start the game next to is yours */
+  function starter() {
+    var red = G.V.find(function (c) { return !c.srv && !c.ghost && c.type === 'parked' && Math.hypot(c.pos.x - 34, c.pos.z - 8) < 1; });
+    if (!red) return Promise.resolve();
+    var x = 34 + (parseInt(NET.me.id.slice(0, 2), 16) % 5) * 6; /* so players' starter cars do not overlap */
+    return rpc('claim_starter', { p_model: red.model.id, p_color: red.paintHex }).then(function (v) {
+      gone(red); if (!v) return;
+      return rpc('spawn_vehicle', { p_vehicle_id: v.id }).then(function (d) {
+        var car = build(d, x, 8, Math.PI / 2); if (!car) return;
+        car.owner = NET.me.id; mine = car;
+        return rpc('report_pos', { p_token: NET.token, p_x: x, p_y: 0, p_z: 8, p_speed: 0, p_vehicle_id: null })
+          .then(function () { return rpc('park_vehicle', { p_vehicle_id: d.id, p_x: x, p_y: 0, p_z: 8, p_h: Math.PI / 2, p_locked: autoLock }); });
+      });
+    });
+  }
+
   /* garage menu */
   var btn = document.createElement('button'), box = document.createElement('div');
   btn.textContent = 'گاراژ';
@@ -48,12 +76,14 @@
     var P = G.player; if (P.mode !== 'foot') return G.toast('اول پیاده شو', 2);
     var s = G.laneSpot(G.LANE); if (!s) return;
     var old = find(v.id);
-    if (old && old.dead) return G.toast('این ماشین منفجر شده؛ یک بار خارج شو و دوباره بیا', 4);
+    var saved = (NET.me.vehicles || []).find(function (x) { return x.id === v.id; });
+    if (old && old.dead || saved && saved.hp <= 0.02) return G.toast('این ماشین منفجر شده؛ یک بار خارج شو و دوباره بیا', 4);
     rpc('garage_spawn', { p_vehicle_id: v.id }).then(function (d) {
       /* the previous car stays where it was left, so it can be stolen */
       if (old && G.V.indexOf(old) >= 0) { mine = old; G.place(mine, s.x, s.z, s.h); mine.vx = mine.vz = mine.v = 0; dress(mine, d); }
       else mine = build(d, s.x, s.z, s.h);
       if (!mine) return;
+      hurtTo(mine, d.hp);
       mine.owner = NET.me.id; mine.type = 'parked';
       mine.ctl = true; offRoad = false;
       P.pos.x = s.x + Math.cos(s.h) * 2.5; P.pos.z = s.z - Math.sin(s.h) * 2.5;
@@ -116,7 +146,7 @@
         if (v.owner === NET.me.id) return;
         seen[v.id] = 1;
         var c = parkedCars[v.id] || (parkedCars[v.id] = build(v, v.x, v.z, v.h));
-        if (c) { c.owner = v.owner; c.locked = c.slock = v.locked; }
+        if (c) { hurtTo(c, v.hp); c.owner = v.owner; c.locked = c.slock = v.locked; }
       });
       Object.keys(parkedCars).forEach(function (id) { if (!seen[id]) { gone(parkedCars[id]); delete parkedCars[id]; } });
     }).catch(function () {});
@@ -145,7 +175,7 @@
         .then(function () { o.ctl = false; o.locked = false; o.owner = NET.me.id; }).catch(fail);
     }
     if (c) prev = c;
-    if (c && c.dead && c.srv && c.ctl) { c.ctl = false; rpc('destroy_vehicle', { p_vehicle_id: c.srv.id }).catch(function () {}); }
+    if (c && c.dead && c.srv && c.ctl) { c.ctl = false; var id = c.srv.id; rpc('set_vehicle_hp', { p_vehicle_id: id, p_hp: 0 }).then(function () { return rpc('destroy_vehicle', { p_vehicle_id: id }); }).catch(function () {}); }
   }, 500);
   setInterval(function () {
     var P = G.player, c = P.mode === 'car' ? P.car : null;
@@ -158,5 +188,6 @@
       return rpc('report_pos', { p_token: NET.token, p_x: p.x, p_y: p.y, p_z: p.z, p_speed: c ? Math.min(999, Math.hypot(c.vx, c.vz)) : 0, p_vehicle_id: c ? c.srv.id : null });
     }).then(function (r) { if (r && r.ok === false) location.reload(); }).catch(function () {});
   }, 2000);
-  setInterval(refresh, 8000); refresh(); open();
+  setInterval(refresh, 8000); refresh();
+  rpc('reset_my_damage').then(starter).catch(fail).then(open);
 })();
