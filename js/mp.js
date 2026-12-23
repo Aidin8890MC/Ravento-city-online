@@ -33,7 +33,65 @@
       } else { o.hum = G.makeHuman('male', { id: 99, shift: 0, hue: 0, tint: .5, val: 1.15 }); G.scene.add(o.hum.g); }
       (o.car || o.hum).g.position.fromArray(d.p);
     }
-    o.to = d; o.seen = performance.now();
+    var t = performance.now(), el = o.to ? (t - o.seen) / 1000 : 0;
+    o.vx = el > .02 && el < .6 ? (d.p[0] - o.to.p[0]) / el : 0; o.vz = el > .02 && el < .6 ? (d.p[2] - o.to.p[2]) / el : 0;
+    o.to = d; o.seen = t;
+  }
+
+  /* ---- combat ---- */
+  var V3 = function (a) { return new T.Vector3(a[0], a[1], a[2]); };
+  var arr = function (v) { return [r2(v.x), r2(v.y), r2(v.z)]; };
+  var carBox = new T.Box3(new T.Vector3(-1.1, 0, -2.4), new T.Vector3(1.1, 1.8, 2.4));
+  var manBox = new T.Box3(new T.Vector3(-.4, 0, -.4), new T.Vector3(.4, 1.9, .4));
+  function emitNet(ev, d) { var ch = chans[myCell]; if (ch && ch.state === 'joined') { d.id = NET.me.id; ch.send({ type: 'broadcast', event: ev, payload: d }); } }
+  /* called by fire(): returns the hit point if a remote player is closer than the local hit */
+  window.__shot = function (from, dir, maxT, muzzle, end, dmg) {
+    var best = null, bt = maxT, who = null;
+    Object.keys(others).forEach(function (id) {
+      var o = others[id], obj = o.car || o.hum; if (!obj) return;
+      obj.g.updateMatrixWorld(true);
+      var inv = obj.g.matrixWorld.clone().invert(), ray = new T.Ray(from.clone(), dir.clone()).applyMatrix4(inv);
+      var h = ray.intersectBox(o.car ? carBox : manBox, new T.Vector3()); if (!h) return;
+      h.applyMatrix4(obj.g.matrixWorld); var t = h.distanceTo(from);
+      if (t < bt) { bt = t; best = h; who = id; }
+    });
+    emitNet('f', { a: arr(muzzle), b: arr(best || end) });
+    if (who) { emitNet('h', { to: who, d: dmg }); G.emit(others[who].car ? 'spark' : 'blood', best, 6, 3, 1.5, .05, .5, 9); G.sfxHit(G.camDist(best)); }
+    return best;
+  };
+  function onShot(m) {
+    var d = m.payload; if (!others[d.id]) return;
+    var a = V3(d.a); G.tracer(a, V3(d.b)); G.flash(a); G.sfxShot(G.camDist(a), 0);
+  }
+  var hits = {};
+  function onHit(m) {
+    var d = m.payload, t = performance.now(); if (d.to !== NET.me.id || !others[d.id] || t - (hits[d.id] || 0) < 80) return;
+    hits[d.id] = t;
+    var n = Math.max(0, Math.min(60, +d.d || 0)), P = G.player;
+    if (P.mode === 'car' && P.car) { G.damageCar(P.car, n * .25); G.hurt(n * .35); } else G.hurt(n);
+  }
+
+  /* ---- collisions: each side resolves and damages its own car ---- */
+  var lastBump = 0;
+  function ends(x, z, h) { var sx = Math.sin(h) * 1.3, sz = Math.cos(h) * 1.3; return [[x + sx, z + sz], [x - sx, z - sz]]; }
+  function collide(o, now) {
+    var P = G.player, g = o.car.g.position;
+    if (P.mode === 'foot') {
+      var sp = Math.hypot(o.vx || 0, o.vz || 0);
+      if (sp > 5 && now - lastBump > 900 && Math.hypot(P.pos.x - g.x, P.pos.z - g.z) < 1.7) { lastBump = now; G.hurt(Math.min(90, sp * 4)); }
+      return;
+    }
+    var c = P.car; if (P.mode !== 'car' || !c || Math.abs(c.pos.y - g.y) > 2 || Math.hypot(c.pos.x - g.x, c.pos.z - g.z) > 5) return;
+    var mine = ends(c.pos.x, c.pos.z, c.g.rotation.y), his = ends(g.x, g.z, o.car.g.rotation.y), deep = 0, nx = 0, nz = 0, px = 0, pz = 0;
+    mine.forEach(function (a) { his.forEach(function (b) {
+      var dx = a[0] - b[0], dz = a[1] - b[1], l = Math.hypot(dx, dz) || .01;
+      if (2.1 - l > deep) { deep = 2.1 - l; nx = dx / l; nz = dz / l; px = (a[0] + b[0]) / 2; pz = (a[1] + b[1]) / 2; }
+    }); });
+    if (!deep) return;
+    c.pos.x += nx * deep * .6; c.pos.z += nz * deep * .6;
+    var vn = (c.vx - (o.vx || 0)) * nx + (c.vz - (o.vz || 0)) * nz; if (vn >= 0) return;
+    c.vx -= .8 * vn * nx; c.vz -= .8 * vn * nz;
+    if (-vn > 4 && now - lastBump > 500) { lastBump = now; G.sfxCrash(-vn, 0); G.damageCar(c, -vn * 3, new T.Vector3(px, c.pos.y + .7, pz), new T.Vector3(nx, 0, nz), true); }
   }
 
   function send() {
@@ -41,7 +99,7 @@
     if (!ch || ch.state !== 'joined' || (P.mode !== 'car' && P.mode !== 'foot')) return;
     var c = P.mode === 'car' ? P.car : null, pos = c ? c.pos : P.pos;
     var d = { id: NET.me.id, u: NET.me.username, p: [r2(pos.x), r2(pos.y), r2(pos.z)], h: r2(c ? c.g.rotation.y : P.hum.g.rotation.y) };
-    if (c) { d.m = c.model.id; d.c = c.paintHex; d.rx = r2(c.g.rotation.x); d.rz = r2(c.g.rotation.z); }
+    if (c) { d.m = c.model.id; d.c = c.paintHex; d.rx = r2(c.g.rotation.x); d.rz = r2(c.g.rotation.z); if (c.dead) d.x = 1; }
     var key = JSON.stringify(d); if (key === lastKey && now - lastSend < 1000) return;
     lastKey = key; lastSend = now;
     ch.send({ type: 'broadcast', event: 's', payload: d });
@@ -53,7 +111,7 @@
     for (var a = -1; a <= 1; a++) for (var b = -1; b <= 1; b++) want['cell:' + (cx + a) + ':' + (cz + b)] = 1;
     myCell = 'cell:' + cx + ':' + cz;
     Object.keys(want).forEach(function (t) {
-      if (!chans[t]) chans[t] = sb.channel(t, { config: { private: true, broadcast: { self: false } } }).on('broadcast', { event: 's' }, onState).subscribe();
+      if (!chans[t]) chans[t] = sb.channel(t, { config: { private: true, broadcast: { self: false } } }).on('broadcast', { event: 's' }, onState).on('broadcast', { event: 'f' }, onShot).on('broadcast', { event: 'h' }, onHit).subscribe();
     });
     Object.keys(chans).forEach(function (t) { if (!want[t]) { sb.removeChannel(chans[t]); delete chans[t]; } });
   }
@@ -70,6 +128,7 @@
       g.rotation.y += Math.atan2(Math.sin(d.h - g.rotation.y), Math.cos(d.h - g.rotation.y)) * f;
       if (o.car) { g.rotation.x = d.rx || 0; g.rotation.z = d.rz || 0; }
       else { var walk = Math.min(1, far * 2); o.ph += dt * 9 * walk; G.pose(o.hum, o.ph, walk * .8, 0); }
+      if (o.car) { collide(o, now); if (d.x && Math.random() < .2) G.emit('fire', p.clone().setY(p.y + 1), 3, 2, 2, .5, .7, -2); }
       o.tag.position.set(p.x, p.y + (o.car ? 2.4 : 2.3), p.z);
     });
     requestAnimationFrame(frame);

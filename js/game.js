@@ -863,7 +863,7 @@ function fire(){
   const hit=castRay(o,dir,160,inCar?player.car:null);let mz;
   if(cam.fp){fpG.updateMatrixWorld(true);mz=fpGuns[wi].localToWorld(MUZ[wi].clone())}else if(inCar){const c=player.car;c.g.updateMatrixWorld(true);mz=c.g.localToWorld(V3(c.out.x-.55,1.0,c.seat.z+.35))}else{player.hum.g.updateMatrixWorld(true);mz=player.gun.guns[wi].localToWorld(MUZ[wi].clone())}
   if(hit.t<1.2){mz.copy(o)}
-  tracer(mz,hit.point);flash(mz);sfxShot(0,wi);applyHit(hit,dir,W.dmg,true);if(CH.expl)explodeAt(hit.point);if(inBase(player.pos.x,player.pos.z))crimeMil(5);
+  const rm=window.__shot&&window.__shot(o,dir,hit.t,mz,hit.point,W.dmg,wi);tracer(mz,rm||hit.point);flash(mz);sfxShot(0,wi);if(!rm)applyHit(hit,dir,W.dmg,true);if(CH.expl)explodeAt(hit.point);if(inBase(player.pos.x,player.pos.z))crimeMil(5);
   for(const n of NPC)if(n.state==='walk'&&distP(n.hm.g.position)<22){n.state='flee';n.t=0;n.spd=5.4;n.facing=Math.atan2(n.hm.g.position.x-player.pos.x,n.hm.g.position.z-player.pos.z)}else if(n.armed&&n.state==='walk'&&distP(n.hm.g.position)<45){n.state='armed';n.hostile=20}
   if(player.ammo[wi]<=0){player.reload=1.3;toast('بارگذاری…',1.2)}
   syncWeapon()}
@@ -1939,7 +1939,7 @@ for(let i=0;i<34;i++)addSoldier();spawnBaseVehicles();spawnBaseAir();
 drawStars();setMoney(0);updateBars();syncWeapon();toast('نزدیک ماشین قرمز برو و «سوار شو» رو بزن. ماشین گرون‌قیمت‌ها قفلن!',7);
 setTimeout(()=>{const e=$('credit');if(e)e.style.opacity=0},10000);
 requestAnimationFrame(loop);
-window.__mp={scene,makeHuman,makeCar,pose,MODS,V,player};
+window.__mp={scene,makeHuman,makeCar,pose,MODS,V,player,hurt,damageCar,tracer,flash,sfxShot,sfxHit,sfxCrash,emit,camDist};
 window.__game={V,NPC,player,cam,shops,get wanted(){return wanted},get state(){return state},keys,joy,startEnter,startBreak,interactTarget,fire,castRay,damageCar,hurt,killNPC,explodeCar,crime,syncWeapon,MODS,makeCar,place,dentCar,shatterGlass,enemyShoot,applyHit,AIR,MSL,MI,inBase,startAir,airDirector,get baseAlert(){return baseAlert},crimeMil,makeAir,CH,SET,COOL,startMission,get mis(){return mis},setWanted,spawnCheatCar,explodeAt,POL,NIGHT,missionEnd,curPos};
 })();
 
