@@ -67,7 +67,7 @@
   }
   var watch = setInterval(function () {
     var w = Object.keys(waiting).map(function (k) { return k.split('/').pop() + (waiting[k] > 1 ? ' x' + waiting[k] : ''); });
-    info.textContent = 'v7 | ' + Math.round((Date.now() - t0) / 1000) + 's | ' + done + '/' + total + (w.length ? ' | ' + w.join(', ') : '');
+    info.textContent = 'v8 | ' + Math.round((Date.now() - t0) / 1000) + 's | ' + done + '/' + total + (w.length ? ' | ' + w.join(', ') : '');
   }, 500);
 
   function openCache() { return window.caches ? caches.open(CACHE).catch(function () { return null; }) : Promise.resolve(null); }
@@ -161,11 +161,11 @@
   }).then(function () {
     // game.js is downloaded with the same timeout + retry as the models (a plain <script> tag can wait forever).
     // It is not put in the asset cache, so updates arrive normally.
-    clearInterval(watch); info.textContent = 'v7 | downloading game.js';
+    clearInterval(watch); info.textContent = 'v8 | downloading game.js';
     return retry('js/game.js', 1);
   }).then(function (ab) {
     delete waiting['js/game.js'];
-    info.textContent = 'v7 | running game.js (' + Math.round(ab.byteLength / 1024) + ' KB)';
+    info.textContent = 'v8 | running game.js (' + Math.round(ab.byteLength / 1024) + ' KB)';
     setP(1, 'در حال ساخت شهر…');
     return new Promise(function (res) { setTimeout(res, 300); }).then(function () { return ab; });
   }).then(function (ab) {
@@ -177,8 +177,10 @@
         return ';__step(' + JSON.stringify(++n + ' ' + name) + ');' + line;
       });
       // Weak phones hang if the whole city is sent to the GPU in one frame: draw it in small groups first.
-      var START = 'requestAnimationFrame(loop);\nwindow.__mp=';
-      if (code.indexOf(START) >= 0) code = code.replace(START, 'window.__warm=(' + warmUp.toString() + ')(scene,camera,renderer).then(function(){requestAnimationFrame(loop)});\nwindow.__mp=');
+      // Match only the top-level start line, so new lines added after it in game.js don't disable this.
+      var START = /^requestAnimationFrame\(loop\);/m;
+      if (!START.test(code)) throw new Error('loader: start line not found in game.js');
+      code = code.replace(START, function () { return 'window.__warm=(' + warmUp.toString() + ')(scene,camera,renderer).then(function(){requestAnimationFrame(loop)});'; });
       code = code.replace("antialias:true,powerPreference:'high-performance'", 'antialias:false');
       // Same city on every device: seeded random (server world_seed) only while game.js builds the world.
       var SEED = 'window.__rnd=Math.random;Math.random=(function(a){return function(){a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t^=t+Math.imul(t^t>>>7,61|t);return((t^t>>>14)>>>0)/4294967296}})(1447819767);';
