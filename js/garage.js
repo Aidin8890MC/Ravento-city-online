@@ -61,7 +61,7 @@
       var car = mine;
       rpc('report_pos', { p_token: NET.token, p_x: P.pos.x, p_y: P.pos.y, p_z: P.pos.z, p_speed: 0, p_vehicle_id: null })
         .then(function () { return rpc('park_vehicle', { p_vehicle_id: car.srv.id, p_x: car.pos.x, p_y: car.pos.y, p_z: car.pos.z, p_h: car.h, p_locked: autoLock }); })
-        .then(function () { car.ctl = false; car.locked = autoLock; }).catch(fail);
+        .then(function () { car.ctl = false; car.locked = false; }).catch(fail);
       box.style.display = 'none';
     }).catch(fail);
   }
@@ -86,19 +86,26 @@
 
   /* getting in: locks, theft, taking back your own parked car */
   var passing = false;
+  function isMine(c) { return !!c.srv && !c.stolen && (!c.owner || c.owner === NET.me.id); }
+  window.__mine = isMine; /* your own car never needs its window broken */
   window.__enter = function (c) {
     if (c.ghost) { window.__take(c); return false; }
     if (passing || !c.srv || c.ctl || c.stolen) return false;
-    if (c.owner && c.owner !== NET.me.id && c.locked) { G.toast(ERR.locked, 2); return true; }
-    var own = !c.owner || c.owner === NET.me.id;
-    rpc(own ? 'spawn_vehicle' : 'report_theft', { p_vehicle_id: c.srv.id }).then(function () {
-      if (own) { c.ctl = true; mine = c; } else { c.stolen = true; c.ctl = true; delete parkedCars[c.srv.id]; }
+    var own = isMine(c), P = G.player;
+    if (P.mode === 'anim') { P.mode = 'foot'; P.anim = null; } /* coming from the break-window animation */
+    var first = own ? rpc('spawn_vehicle', { p_vehicle_id: c.srv.id })
+      : (c.slock ? rpc('break_lock', { p_vehicle_id: c.srv.id }).catch(function (e) { if (e.message !== 'not_available') throw e; }) : Promise.resolve())
+        .then(function () { c.slock = false; return rpc('report_theft', { p_vehicle_id: c.srv.id }); });
+    first.then(function () {
+      c.ctl = true; c.locked = false;
+      if (own) mine = c; else { c.stolen = true; delete parkedCars[c.srv.id]; }
+      if (P.mode !== 'foot') return;
       passing = true; G.startEnter(c); passing = false;
     }).catch(fail);
     return true;
   };
   window.__glass = function (c) {
-    if (c.srv && c.locked && c.owner !== NET.me.id) rpc('break_lock', { p_vehicle_id: c.srv.id }).then(function () { c.locked = false; G.toast('قفل شکست', 2); }).catch(fail);
+    if (c.srv && c.locked && c.owner !== NET.me.id) rpc('break_lock', { p_vehicle_id: c.srv.id }).then(function () { c.locked = c.slock = false; G.toast('قفل شکست', 2); }).catch(fail);
   };
 
   /* parked cars of other online players */
@@ -109,7 +116,7 @@
         if (v.owner === NET.me.id) return;
         seen[v.id] = 1;
         var c = parkedCars[v.id] || (parkedCars[v.id] = build(v, v.x, v.z, v.h));
-        if (c) { c.owner = v.owner; c.locked = v.locked; }
+        if (c) { c.owner = v.owner; c.locked = c.slock = v.locked; }
       });
       Object.keys(parkedCars).forEach(function (id) { if (!seen[id]) { gone(parkedCars[id]); delete parkedCars[id]; } });
     }).catch(function () {});
@@ -135,7 +142,7 @@
       var o = prev; prev = null;
       if (o.srv && o.ctl && !o.stolen && !o.dead) rpc('report_pos', { p_token: NET.token, p_x: P.pos.x, p_y: P.pos.y, p_z: P.pos.z, p_speed: 0, p_vehicle_id: o.srv.id })
         .then(function () { return rpc('park_vehicle', { p_vehicle_id: o.srv.id, p_x: o.pos.x, p_y: o.pos.y, p_z: o.pos.z, p_h: o.h, p_locked: autoLock }); })
-        .then(function () { o.ctl = false; o.locked = autoLock; o.owner = NET.me.id; }).catch(fail);
+        .then(function () { o.ctl = false; o.locked = false; o.owner = NET.me.id; }).catch(fail);
     }
     if (c) prev = c;
     if (c && c.dead && c.srv && c.ctl) { c.ctl = false; rpc('destroy_vehicle', { p_vehicle_id: c.srv.id }).catch(function () {}); }

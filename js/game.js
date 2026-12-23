@@ -791,6 +791,7 @@ function startExit(c){
 function startBreak(c){player.mode='anim';player.anim={kind:'break',car:c,t:0,done:false};
   const dx=c.pos.x-player.pos.x,dz=c.pos.z-player.pos.z;player.facing=Math.atan2(dx,dz)}
 function animUpdate(dt){
+  if(!player.anim){player.mode='foot';return}
   const a=player.anim,c=a.car,hm=player.hum,h=hm.g;a.t+=dt;const t=a.t;
   if(a.kind==='break'){pose(hm,0,0,0);hm.armR.rotation.x=-1.2+Math.sin(Math.min(t,.5)/.5*PI)*-.9;h.rotation.y=player.facing;
     if(t>.28&&!a.done){a.done=true;shatterGlass(c);c.alarm=9;c.locked=false;sfxCrash(8,0);if(Math.random()<.7||NPC.some(n=>distP(n.hm.g.position)<30))crime(1);toast('آلارم ماشین فعال شد!',3)}
@@ -1077,7 +1078,7 @@ function playerUpdate(dt){
     // interaction
     $('bJump').style.display=$('bRun').style.display='flex';
     const tg=interactTarget();$('bAct').style.display=tg&&!player.rob?'flex':'none';if(tg)$('bAct').textContent=tg.label;$('car-ui').style.display='none';
-    if(actReq&&tg&&state==='play'&&!player.rob){if(tg.kind==='air')startAir(tg.a);else if(tg.kind==='car'){if(tg.c.locked)startBreak(tg.c);else startEnter(tg.c)}else{player.rob={s:tg.s,t:0};toast('در حال دزدی…',2)}}
+    if(actReq&&tg&&state==='play'&&!player.rob){if(tg.kind==='air')startAir(tg.a);else if(tg.kind==='car'){if(tg.c.locked&&!(window.__mine&&window.__mine(tg.c)))startBreak(tg.c);else startEnter(tg.c)}else{player.rob={s:tg.s,t:0};toast('در حال دزدی…',2)}}
     robUpdate(dt);
   }else if(player.mode==='car'){
     const c=player.car;const th=clamp(i.y*(Math.abs(i.y)>.2?1:0)+gas-brk,-1,1),st=Math.abs(i.x)>.08?i.x:0,hb=hand||keys.Space;
