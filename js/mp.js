@@ -3,7 +3,7 @@
   'use strict';
   var G = window.__mp, sb = NET.sb, T = THREE;
   if (!G || !NET.me) return;
-  var CELL = 300, chans = {}, others = {}, myCell = '', lastSend = 0, lastKey = '';
+  var CELL = 300, chans = {}, others = {}, myCell = '', lastSend = 0, lastKey = '', lastCar = null, lastShot = 0;
   var r2 = function (n) { return Math.round(n * 100) / 100; };
 
   function label(name) {
@@ -11,13 +11,26 @@
     var x = cv.getContext('2d'); x.font = 'bold 34px sans-serif'; x.textAlign = 'center';
     x.lineWidth = 6; x.strokeStyle = '#000'; x.strokeText(name, 128, 44); x.fillStyle = '#fff'; x.fillText(name, 128, 44);
     var s = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(cv), transparent: true, depthWrite: false }));
-    s.scale.set(3.2, .8, 1); return s;
+    s.scale.set(2, .5, 1); return s;
+  }
+  function mkCar(model, color) {
+    var mi = -1; for (var i = 0; i < G.MODS.length; i++) if (G.MODS[i].id === model) mi = i;
+    if (mi < 0) return null;
+    var c = G.makeCar(mi, color), k = G.V.indexOf(c); if (k >= 0) G.V.splice(k, 1);
+    return c;
+  }
+  function dropCar(c) { if (c) { G.scene.remove(c.g); c.mats.forEach(function (x) { x.dispose(); }); } }
+  /* the car a player left behind */
+  function parked(o, v) {
+    var key = v ? v.m + ':' + v.c : '';
+    if (key !== o.pkey) { dropCar(o.park); o.park = v ? mkCar(v.m, v.c) : null; o.pkey = key; }
+    if (o.park) { o.park.g.position.fromArray(v.p); o.park.g.rotation.y = v.h; }
   }
   function drop(o) {
     if (o.car) { G.scene.remove(o.car.g); o.car.mats.forEach(function (m) { m.dispose(); }); o.car = null; }
     if (o.hum) { G.scene.remove(o.hum.g); o.hum = null; }
   }
-  function remove(id) { var o = others[id]; if (!o) return; drop(o); G.scene.remove(o.tag); o.tag.material.map.dispose(); o.tag.material.dispose(); delete others[id]; }
+  function remove(id) { var o = others[id]; if (!o) return; drop(o); parked(o, null); G.scene.remove(o.tag); o.tag.material.map.dispose(); o.tag.material.dispose(); delete others[id]; }
 
   function onState(m) {
     var d = m.payload; if (!d || d.id === NET.me.id || !Array.isArray(d.p)) return;
@@ -26,12 +39,14 @@
     var key = d.m ? d.m + ':' + d.c : 'foot';
     if (key !== o.key) {
       drop(o); o.key = key;
-      var mi = -1; for (var i = 0; i < G.MODS.length; i++) if (G.MODS[i].id === d.m) mi = i;
-      if (mi >= 0) {
-        o.car = G.makeCar(mi, d.c);
-        var k = G.V.indexOf(o.car); if (k >= 0) G.V.splice(k, 1); /* keep it out of local AI and physics */
-      } else { o.hum = G.makeHuman('male', { id: 99, shift: 0, hue: 0, tint: .5, val: 1.15 }); G.scene.add(o.hum.g); }
+      o.gun = null; o.car = d.m ? mkCar(d.m, d.c) : null;
+      if (!o.car) { o.hum = G.makeHuman('male', { id: 99, shift: 0, hue: 0, tint: .5, val: 1.15 }); G.scene.add(o.hum.g); }
       (o.car || o.hum).g.position.fromArray(d.p);
+    }
+    parked(o, d.v);
+    if (o.hum) {
+      if (d.w >= 0 && !o.gun) o.gun = G.attachGun(o.hum);
+      if (o.gun) o.gun.guns.forEach(function (g, i) { g.visible = d.w === i; });
     }
     var t = performance.now(), el = o.to ? (t - o.seen) / 1000 : 0;
     o.vx = el > .02 && el < .6 ? (d.p[0] - o.to.p[0]) / el : 0; o.vz = el > .02 && el < .6 ? (d.p[2] - o.to.p[2]) / el : 0;
@@ -55,7 +70,8 @@
       h.applyMatrix4(obj.g.matrixWorld); var t = h.distanceTo(from);
       if (t < bt) { bt = t; best = h; who = id; }
     });
-    emitNet('f', { a: arr(muzzle), b: arr(best || end) });
+    var now = performance.now();
+    if (now - lastShot > 200) { lastShot = now; emitNet('f', { a: arr(muzzle), b: arr(best || end) }); } /* fewer messages on auto fire */
     if (who) { emitNet('h', { to: who, d: dmg }); G.emit(others[who].car ? 'spark' : 'blood', best, 6, 3, 1.5, .05, .5, 9); G.sfxHit(G.camDist(best)); }
     return best;
   };
@@ -99,7 +115,11 @@
     if (!ch || ch.state !== 'joined' || (P.mode !== 'car' && P.mode !== 'foot')) return;
     var c = P.mode === 'car' ? P.car : null, pos = c ? c.pos : P.pos;
     var d = { id: NET.me.id, u: NET.me.username, p: [r2(pos.x), r2(pos.y), r2(pos.z)], h: r2(c ? c.g.rotation.y : P.hum.g.rotation.y) };
-    if (c) { d.m = c.model.id; d.c = c.paintHex; d.rx = r2(c.g.rotation.x); d.rz = r2(c.g.rotation.z); if (c.dead) d.x = 1; }
+    if (c) { d.m = c.model.id; d.c = c.paintHex; d.rx = r2(c.g.rotation.x); d.rz = r2(c.g.rotation.z); if (c.dead) d.x = 1; lastCar = c; }
+    else {
+      d.w = P.weapon;
+      if (lastCar && !lastCar.dead && G.V.indexOf(lastCar) >= 0) d.v = { m: lastCar.model.id, c: lastCar.paintHex, p: [r2(lastCar.pos.x), r2(lastCar.pos.y), r2(lastCar.pos.z)], h: r2(lastCar.g.rotation.y) };
+    }
     var key = JSON.stringify(d); if (key === lastKey && now - lastSend < 1000) return;
     lastKey = key; lastSend = now;
     ch.send({ type: 'broadcast', event: 's', payload: d });
@@ -121,9 +141,10 @@
     var dt = Math.min(.1, (now - last) / 1000); last = now;
     var k = 1 - Math.exp(-dt * 12);
     Object.keys(others).forEach(function (id) {
-      var o = others[id]; if (now - o.seen > 4000) return remove(id);
+      var o = others[id]; if (now - o.seen > 15000) return remove(id);
       var d = o.to, obj = o.car || o.hum, g = obj.g, p = g.position;
-      var dx = d.p[0] - p.x, dz = d.p[2] - p.z, far = Math.hypot(dx, dz), f = far > 30 ? 1 : k;
+      var age = Math.min(.3, (now - o.seen) / 1000); /* predict a little between packets */
+      var dx = d.p[0] + (o.vx || 0) * age - p.x, dz = d.p[2] + (o.vz || 0) * age - p.z, far = Math.hypot(dx, dz), f = far > 30 ? 1 : k;
       p.x += dx * f; p.y += (d.p[1] - p.y) * f; p.z += dz * f;
       g.rotation.y += Math.atan2(Math.sin(d.h - g.rotation.y), Math.cos(d.h - g.rotation.y)) * f;
       if (o.car) { g.rotation.x = d.rx || 0; g.rotation.z = d.rz || 0; }

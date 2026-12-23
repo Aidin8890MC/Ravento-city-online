@@ -75,7 +75,7 @@
     var ctl = window.AbortController ? new AbortController() : null, timer;
     var arm = function () { clearTimeout(timer); timer = setTimeout(function () { if (ctl) ctl.abort(); }, 25000); };
     arm();
-    return fetch(url, ctl ? { signal: ctl.signal } : {}).then(function (r) {
+    return fetch(url, { cache: 'no-cache', signal: ctl ? ctl.signal : undefined }).then(function (r) {
       if (!r.ok) throw new Error(url + ' -> HTTP ' + r.status);
       if (!r.body || !r.body.getReader) return r.arrayBuffer().then(function (b) { show(b.byteLength); return b; });
       var rd = r.body.getReader(), chunks = [], size = 0;
@@ -189,7 +189,7 @@
     box.remove();
     __step('first frame');
     requestAnimationFrame(function () { requestAnimationFrame(function () { __step('ok'); }); });
-    var m = document.createElement('script'); m.src = 'js/mp.js'; document.body.appendChild(m);
+    var m = document.createElement('script'); m.src = 'js/mp.js?t=' + Date.now(); document.body.appendChild(m);
   }).catch(function (e) {
     console.error(e);
     var again = document.createElement('button'); again.textContent = 'تلاش دوباره'; again.style.cssText = 'margin-top:16px;padding:10px 24px;border:0;border-radius:8px;font:inherit';
