@@ -110,6 +110,81 @@
     if (-vn > 4 && now - lastBump > 500) { lastBump = now; G.sfxCrash(-vn, 0); G.damageCar(c, -vn * 3, new T.Vector3(px, c.pos.y + .7, pz), new T.Vector3(nx, 0, nz), true); }
   }
 
+  /* ---- same people and traffic: the nearby player with the lowest id is the host ---- */
+  var ids = new WeakMap(), nextId = 1, npcMap = new Map(), carMap = new Map(), host = null, lastWorld = 0;
+  var NR = 80, CR = 100;
+  function here() { var P = G.player; return P.mode === 'car' && P.car ? P.car.pos : P.pos; }
+  function dist(x, z) { var p = here(); return Math.hypot(x - p.x, z - p.z); }
+  function idOf(o) { if (!ids.has(o)) ids.set(o, nextId++); return ids.get(o); }
+  function isTraffic(c) { return c.type === 'traffic' && c.hasDriver && !c.dead && c !== G.player.car; }
+  function findHost() {
+    var best = NET.me.id;
+    Object.keys(others).forEach(function (id) { var o = others[id]; if (o.to && id < best && dist(o.to.p[0], o.to.p[2]) < (id === host ? 180 : 140)) best = id; });
+    return best === NET.me.id ? null : best;
+  }
+  function release() {
+    npcMap.forEach(function (n) { n.net = false; }); carMap.forEach(function (c) { c.net = false; c.cruise = 11; });
+    npcMap.clear(); carMap.clear();
+  }
+  function world() {
+    var h = findHost(); if (h !== host) { release(); host = h; }
+    if (host) { if (performance.now() - lastWorld > 3000) release(); return; }
+    if (!Object.keys(others).some(function (id) { var o = others[id]; return o.to && dist(o.to.p[0], o.to.p[2]) < 180; })) return;
+    var near = function (list, pos, r) { return list.filter(function (o) { var p = pos(o); return dist(p.x, p.z) < r; }).sort(function (a, b) { return dist(pos(a).x, pos(a).z) - dist(pos(b).x, pos(b).z); }).slice(0, 25); };
+    var n = near(G.NPC.filter(function (o) { return o.state === 'walk'; }), function (o) { return o.hm.g.position; }, NR)
+      .map(function (o) { var p = o.hm.g.position; return [idOf(o), r2(p.x), r2(p.z), r2(o.facing), r2(o.spd)]; });
+    var c = near(G.V.filter(isTraffic), function (o) { return o.pos; }, CR)
+      .map(function (o) { return [idOf(o), o.model.id, o.paintHex, r2(o.pos.x), r2(o.pos.z), r2(o.h)]; });
+    emitNet('n', { n: n, c: c });
+  }
+  function onWorld(msg) {
+    var d = msg.payload; if (d.id !== host || !Array.isArray(d.n) || !Array.isArray(d.c)) return;
+    lastWorld = performance.now();
+    var seen = new Set(), used = new Set(npcMap.values());
+    d.n.forEach(function (e) {
+      seen.add(e[0]);
+      var o = npcMap.get(e[0]);
+      if (o && G.NPC.indexOf(o) < 0) { npcMap.delete(e[0]); o = null; }
+      if (!o) {
+        o = G.NPC.find(function (x) { return x.state === 'walk' && !x.net && !used.has(x); }) || G.addNPC(true);
+        if (!o) return;
+        npcMap.set(e[0], o); used.add(o); o.net = true; o.hm.g.position.x = e[1]; o.hm.g.position.z = e[2];
+      }
+      o.to = e; o.netSpd = e[4];
+    });
+    npcMap.forEach(function (o, k) { if (!seen.has(k)) { npcMap.delete(k); if (o.state === 'walk') G.removeNPC(o); } });
+    var made = 0; seen = new Set();
+    d.c.forEach(function (e) {
+      seen.add(e[0]);
+      var c = carMap.get(e[0]);
+      if (c && G.V.indexOf(c) < 0) { carMap.delete(e[0]); c = null; }
+      if (!c) {
+        var mi = G.MODS.findIndex(function (x) { return x.id === e[1]; });
+        if (mi < 0 || made >= 3) return; /* a few per packet, to avoid a stutter */
+        made++; c = G.makeCar(mi, e[2]); G.place(c, e[3], e[4], e[5]); c.type = 'traffic'; c.hasDriver = true; c.cruise = 0; c.dir = { x: Math.sin(e[5]), z: Math.cos(e[5]) };
+        c.net = true; carMap.set(e[0], c);
+      }
+      c.to = e;
+    });
+    carMap.forEach(function (c, k) { if (!seen.has(k)) { carMap.delete(k); if (isTraffic(c)) G.removeV(c); } });
+    /* drop local-only ones close to me */
+    var mine = new Set(npcMap.values()), cars = new Set(carMap.values());
+    if (d.n.length < 25) G.NPC.slice().forEach(function (o) { var p = o.hm.g.position; if (o.state === 'walk' && !mine.has(o) && dist(p.x, p.z) < NR - 20) G.removeNPC(o); });
+    if (d.c.length < 25 && made < 3) G.V.slice().forEach(function (c) { if (isTraffic(c) && !cars.has(c) && !c.reg && dist(c.pos.x, c.pos.z) < CR - 25) G.removeV(c); });
+  }
+  function follow(k) {
+    npcMap.forEach(function (o) {
+      if (o.state !== 'walk') { o.net = false; return; }
+      var p = o.hm.g.position, e = o.to; o.net = true; p.x += (e[1] - p.x) * k; p.z += (e[2] - p.z) * k; o.facing = e[3];
+    });
+    carMap.forEach(function (c) {
+      if (!isTraffic(c)) { c.net = false; return; }
+      var e = c.to; c.pos.x += (e[3] - c.pos.x) * k; c.pos.z += (e[4] - c.pos.z) * k;
+      c.h += Math.atan2(Math.sin(e[5] - c.h), Math.cos(e[5] - c.h)) * k; c.vx = c.vz = c.v = 0;
+      c.g.position.x = c.pos.x; c.g.position.z = c.pos.z; c.g.rotation.y = c.h;
+    });
+  }
+
   function send() {
     var ch = chans[myCell], P = G.player, now = performance.now();
     if (!ch || ch.state !== 'joined' || (P.mode !== 'car' && P.mode !== 'foot')) return;
@@ -131,7 +206,7 @@
     for (var a = -1; a <= 1; a++) for (var b = -1; b <= 1; b++) want['cell:' + (cx + a) + ':' + (cz + b)] = 1;
     myCell = 'cell:' + cx + ':' + cz;
     Object.keys(want).forEach(function (t) {
-      if (!chans[t]) chans[t] = sb.channel(t, { config: { private: true, broadcast: { self: false } } }).on('broadcast', { event: 's' }, onState).on('broadcast', { event: 'f' }, onShot).on('broadcast', { event: 'h' }, onHit).subscribe();
+      if (!chans[t]) chans[t] = sb.channel(t, { config: { private: true, broadcast: { self: false } } }).on('broadcast', { event: 's' }, onState).on('broadcast', { event: 'f' }, onShot).on('broadcast', { event: 'h' }, onHit).on('broadcast', { event: 'n' }, onWorld).subscribe();
     });
     Object.keys(chans).forEach(function (t) { if (!want[t]) { sb.removeChannel(chans[t]); delete chans[t]; } });
   }
@@ -152,10 +227,11 @@
       if (o.car) { collide(o, now); if (d.x && Math.random() < .2) G.emit('fire', p.clone().setY(p.y + 1), 3, 2, 2, .5, .7, -2); }
       o.tag.position.set(p.x, p.y + (o.car ? 2.4 : 2.3), p.z);
     });
+    follow(1 - Math.exp(-dt * 8));
     requestAnimationFrame(frame);
   }
 
   sb.realtime.setAuth().then(function () {
-    cells(); setInterval(cells, 1000); setInterval(send, 125); requestAnimationFrame(frame);
+    cells(); setInterval(cells, 1000); setInterval(send, 125); setInterval(world, 250); requestAnimationFrame(frame);
   });
 })();

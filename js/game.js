@@ -936,7 +936,8 @@ function relocatePolice(c){const pp=player.mode==='car'&&player.car?player.car.p
 /* ---------- pedestrians update ---------- */
 function npcUpdate(dt){
   for(let i=NPC.length-1;i>=0;i--){const n=NPC[i],g=n.hm.g;n.t+=dt;
-    if(n.state==='walk'){const tp=MM.on?(n.mt||(n.mt=mmWalkPt(g.position))):nodePos(n.target),dx=tp.x-g.position.x,dz=tp.z-g.position.z,d=Math.hypot(dx,dz);
+    if(n.state==='walk'&&n.net){n.ph+=dt*n.netSpd*3.6;pose(n.hm,n.ph,n.netSpd?.8:0,0);g.rotation.y=n.facing}
+    else if(n.state==='walk'){const tp=MM.on?(n.mt||(n.mt=mmWalkPt(g.position))):nodePos(n.target),dx=tp.x-g.position.x,dz=tp.z-g.position.z,d=Math.hypot(dx,dz);
       if(d<.4){if(MM.on)n.mt=null;else{n.prev=n.node;n.node=n.target;n.target=nextNode(n.node,n.prev)}}
       else{g.position.x+=dx/d*n.spd*dt;g.position.z+=dz/d*n.spd*dt;n.facing+=angDiff(n.facing,Math.atan2(dx,dz))*Math.min(1,dt*8);if(MM.on){const o={x:0,z:0,hit:0};pushOut(g.position.x,g.position.z,.45,o);if(o.hit){g.position.x+=o.x;g.position.z+=o.z;n.mt=null}g.position.y=mmGY(g.position.x,g.position.z,g.position.y,.6)+.08}}
       n.ph+=dt*n.spd*3.6;pose(n.hm,n.ph,.8,0);g.rotation.y=n.facing}
@@ -1106,7 +1107,7 @@ function carsUpdate(dt){
     if(c.type==='traffic'&&c.hasDriver){c.fear=Math.max(0,c.fear-dt*.04);if(c.hp<c.hpMax*.18)abandonCar(c);
       else if(c.armedDriver&&c.hostile>0&&state==='play'){c.hostile-=dt;c.shootT-=dt;if(c.shootT<=0&&distP(c.pos)<38){c.shootT=rnd(.9,1.6);c.g.updateMatrixWorld(true);enemyShoot(c.g.localToWorld(V3(1.0,1.15,.4)),0)}}}
     c.beam.visible=NIGHT.f>.25&&c.type!=='burnt'&&!c.dead&&camDist(c.pos)<130;
-    if(c.type==='traffic')(MM.on?mmTrafficAI:trafficAI)(c,dt);
+    if(c.type==='traffic'&&!c.net)(MM.on?mmTrafficAI:trafficAI)(c,dt);
     else if(c.type==='police'||c.type==='cooldown')policeAI(c,dt);
     else if(c.type==='wreck'){drive(c,dt,c.runaway?.6:0,c.runaway?Math.sin(time*.8+c.pos.x*.1)*.12:0,false);if(Math.hypot(c.vx,c.vz)<.4){c.wreckT+=dt;if(c.wasTraffic&&c.hasDriver&&c.hp>c.hpMax*.18&&c.wreckT>1.2){resumeTraffic(c)}else if(c.wreckT>3)c.type='parked'}else c.wreckT=0}
     else if(c.type!=='player'){c.vx=c.vz=c.v=0}
@@ -1939,7 +1940,7 @@ for(let i=0;i<34;i++)addSoldier();spawnBaseVehicles();spawnBaseAir();
 drawStars();setMoney(0);updateBars();syncWeapon();toast('نزدیک ماشین قرمز برو و «سوار شو» رو بزن. ماشین گرون‌قیمت‌ها قفلن!',7);
 setTimeout(()=>{const e=$('credit');if(e)e.style.opacity=0},10000);
 requestAnimationFrame(loop);
-window.__mp={scene,makeHuman,makeCar,pose,MODS,V,player,hurt,damageCar,tracer,flash,sfxShot,sfxHit,sfxCrash,emit,camDist,attachGun,shops,toast,sfxCash,setMoney,syncWeapon};
+window.__mp={scene,makeHuman,makeCar,pose,MODS,V,player,hurt,damageCar,tracer,flash,sfxShot,sfxHit,sfxCrash,emit,camDist,attachGun,shops,toast,sfxCash,setMoney,syncWeapon,NPC,addNPC,removeNPC,removeV,place};
 window.__game={V,NPC,player,cam,shops,get wanted(){return wanted},get state(){return state},keys,joy,startEnter,startBreak,interactTarget,fire,castRay,damageCar,hurt,killNPC,explodeCar,crime,syncWeapon,MODS,makeCar,place,dentCar,shatterGlass,enemyShoot,applyHit,AIR,MSL,MI,inBase,startAir,airDirector,get baseAlert(){return baseAlert},crimeMil,makeAir,CH,SET,COOL,startMission,get mis(){return mis},setWanted,spawnCheatCar,explodeAt,POL,NIGHT,missionEnd,curPos};
 })();
 
