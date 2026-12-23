@@ -572,7 +572,7 @@ const fpG=new THREE.Group();fpG.position.set(.17,-.17,-.42);fpG.rotation.y=PI;ca
 const NEONS=[0x2DD4BF,0xff2d6f,0x3b82f6,0xa855f7,0xfacc15,0x22c55e,0xf8fafc,0xff7a18],UP0={turbo:0,tire:0,armor:0,nos:0,spoiler:0,skirt:0,neon:-1};
 const SAVE_KEY='rc_online_save_'+NET.me.id;let SAVE={money:0,reg:null};
 try{const s=localStorage.getItem(SAVE_KEY);if(s)Object.assign(SAVE,JSON.parse(s))}catch(e){}
-let REG=SAVE.reg;Object.assign(SAVE.set||(SAVE.set={}),NET.me.settings||{});const COOL=Object.assign({race:0,chase:0},SAVE.cool||{});
+let REG=null;Object.assign(SAVE.set||(SAVE.set={}),NET.me.settings||{});const COOL=Object.assign({race:0,chase:0},SAVE.cool||{});
 const SET=Object.assign({shake:true,pol:'medium',aimCar:50,aimNpc:50,aimBld:50,gfx:'mid'},SAVE.set||{});
 const GFXN={low:'ضعیف',mid:'متوسط',high:'قوی'};
 const GFXQ={low:{pr:1,every:3,heavy:80,dist:130,cs:false,shadow:false,map:1024,soft:false},mid:{pr:1.5,every:2,heavy:150,dist:230,cs:false,shadow:true,map:1024,soft:false},high:{pr:2,every:1,heavy:230,dist:230,cs:true,shadow:true,map:2048,soft:true}};
@@ -1016,7 +1016,7 @@ function buildGarage(c){const U=Object.assign({},UP0,c.up||{}),cost=Math.round(8
    '<div class="gr">قطعات اسپرت</div>'+
    '<button data-a="eng">'+(c.eng>=3?'موتور در بالاترین سطحه ✓':'تقویت موتور سطح '+(c.eng+1)+' ($'+el[c.eng]+')')+'</button>'+lv('turbo')+lv('tire')+lv('nos')+
    '<button data-a="repair">'+(dmg?'تعمیر ($'+cost+')':'ماشین سالمه')+'</button>'+
-   '<button data-a="reg">'+(c.reg?'ثبت‌شده — ماشین اصلی تو':'ثبت به‌عنوان ماشین من ($250)')+'</button>'+
+   '<button data-a="reg">'+(window.__regLabel?window.__regLabel(c):'ثبت')+'</button>'+
    '<button data-a="close" class="gx">بستن</button>'}
 function spend(x){if(money<x){toast('پول کافی نداری',2);return false}setMoney(-x);sfxCash();return true}
 $('garage').addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t)return;const c=player.car,a=t.dataset.a,v=+t.dataset.v;if(a==='close'||!c){menuOpen=false;$('garage').style.display='none';return}
@@ -1026,7 +1026,7 @@ $('garage').addEventListener('click',e=>{const t=e.target.closest('[data-a]');if
   else if(a==='up')buyUp(c,t.dataset.k);
   else if(a==='repair'){if(c.hp<c.hpMax-1||c.shattered||c.dents>0){if(spend(Math.round(80+100*(1-c.hp/c.hpMax)*4)))repairCar(c)}}
   else if(a==='eng'){if(c.eng<3){const el=[600,1200,2000];if(spend(el[c.eng]))setEng(c,c.eng+1)}}
-  else if(a==='reg'&&!c.reg){window.__register&&window.__register(c)}
+  else if(a==='reg'){window.__register&&window.__register(c)}
   if(c.reg)updateReg(c);buildGarage(c);updateBars()});
 bind('bMsl',()=>{mslReq=true});bind('bLock',()=>toggleLock());addEventListener('keydown',e=>{if(e.code==='KeyL')toggleLock()});
 bind('bGarage',()=>{const c=player.car;if(player.mode==='car'&&c&&Math.abs(c.v)<2&&!c.dead){menuOpen=true;buildGarage(c);$('garage').style.display='block'}});
@@ -1942,6 +1942,7 @@ for(let i=0;i<34;i++)addSoldier();spawnBaseVehicles();spawnBaseAir();
 drawStars();setMoney(0);updateBars();syncWeapon();toast('نزدیک ماشین قرمز برو و «سوار شو» رو بزن. ماشین گرون‌قیمت‌ها قفلن!',7);
 setTimeout(()=>{const e=$('credit');if(e)e.style.opacity=0},10000);
 requestAnimationFrame(loop);
+window.__eject=c=>{const h=player.hum.g;scene.add(h);h.position.set(c.pos.x+Math.cos(c.h)*2.5,.08,c.pos.z-Math.sin(c.h)*2.5);h.rotation.set(0,c.h,0);h.visible=true;player.mode='foot';player.car=null;player.anim=null;player.pos=h.position;menuOpen=false;$('garage').style.display='none';updateBars();syncWeapon()};
 window.__mp={scene,makeHuman,makeCar,pose,MODS,V,player,hurt,damageCar,tracer,flash,sfxShot,sfxHit,sfxCrash,emit,camDist,attachGun,shops,toast,sfxCash,setMoney,syncWeapon,NPC,addNPC,removeNPC,removeV,place,damageNPC,explodeCar,laneSpot,LANE,setEng,setPaint,applyTint,startEnter};
 window.__game={V,NPC,player,cam,shops,get wanted(){return wanted},get state(){return state},keys,joy,startEnter,startBreak,interactTarget,fire,castRay,damageCar,hurt,killNPC,explodeCar,crime,syncWeapon,MODS,makeCar,place,dentCar,shatterGlass,enemyShoot,applyHit,AIR,MSL,MI,inBase,startAir,airDirector,get baseAlert(){return baseAlert},crimeMil,makeAir,CH,SET,COOL,startMission,get mis(){return mis},setWanted,spawnCheatCar,explodeAt,POL,NIGHT,missionEnd,curPos};
 })();
