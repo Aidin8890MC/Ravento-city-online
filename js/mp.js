@@ -251,7 +251,7 @@
   function onTake(m) {
     var d = m.payload; if (d.to !== NET.me.id || !lastCar || lastCar === G.player.car) return;
     if (G.V.indexOf(lastCar) >= 0) G.removeV(lastCar);
-    lastCar = null;
+    lastCar = null; G.toast('ماشینت توسط بازیکن دیگری گرفته شد!', 5);
   }
 
   function send() {
