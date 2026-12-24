@@ -304,3 +304,48 @@
     cells(); setInterval(cells, 1000); setInterval(send, 125); setInterval(world, 250); requestAnimationFrame(frame);
   });
 })();
+
+/* chat */
+(function () {
+  'use strict';
+  var G = window.__mp; if (!G || !window.NET || !NET.me) return;
+  var sb = NET.sb, unread = 0;
+  var ERR = { too_fast: 'کمی آهسته‌تر', spam: 'پیام تکراری یا لینک مجاز نیست', invalid_message: 'پیام باید ۱ تا ۲۰۰ نویسه باشد' };
+  function el(tag, css, text) { var e = document.createElement(tag); e.style.cssText = css; if (text) e.textContent = text; return e; }
+  var font = 'font:600 14px Vazirmatn,Tahoma,sans-serif;';
+  var btn = el('button', font + 'position:fixed;top:30%;left:100px;z-index:60;padding:8px 14px;border:0;border-radius:10px;background:#000b;color:#fff', 'چت');
+  var box = el('div', font + 'position:fixed;top:4%;left:15%;right:15%;max-height:75%;z-index:80;display:none;flex-direction:column;gap:8px;direction:rtl;background:#0b1118ee;color:#fff;border-radius:14px;padding:10px');
+  var form = el('form', 'display:flex;gap:6px'), inp = el('input', 'flex:1;min-width:0;font:inherit;padding:9px;border:0;border-radius:8px');
+  var ok = el('button', 'font:inherit;padding:9px 14px;border:0;border-radius:8px;background:#2a6bb5;color:#fff', 'ارسال');
+  var close = el('button', 'font:inherit;padding:9px 14px;border:0;border-radius:8px;background:#555;color:#fff', 'بستن');
+  var list = el('div', 'overflow:auto;min-height:60px'); /* newest first, so the keyboard does not hide it */
+  inp.maxLength = 200; inp.placeholder = 'پیام…'; ok.type = 'submit'; close.type = 'button';
+  form.appendChild(inp); form.appendChild(ok); form.appendChild(close); box.appendChild(form); box.appendChild(list);
+  document.body.appendChild(btn); document.body.appendChild(box);
+  /* typing and touching the chat must not drive the game */
+  ['keydown', 'keyup', 'pointerdown', 'pointerup', 'touchstart', 'touchend'].forEach(function (n) { box.addEventListener(n, function (e) { e.stopPropagation(); }); });
+  function add(m) {
+    var row = el('div', 'padding:4px 0;overflow-wrap:anywhere'), who = el('b', 'color:#2DD4BF', m.u + ': ');
+    row.appendChild(who); row.appendChild(document.createTextNode(m.b)); list.insertBefore(row, list.firstChild);
+    while (list.childNodes.length > 40) list.removeChild(list.lastChild);
+  }
+  function history() {
+    sb.rpc('get_chat').then(function (r) { if (r.error) return G.toast('چت بارگذاری نشد', 3); list.textContent = ''; (r.data || []).forEach(add); });
+  }
+  btn.onclick = function () { box.style.display = 'flex'; unread = 0; btn.textContent = 'چت'; history(); };
+  close.onclick = function () { inp.blur(); box.style.display = 'none'; };
+  form.onsubmit = function (e) {
+    e.preventDefault(); var t = inp.value.trim(); if (!t) return; ok.disabled = true;
+    sb.rpc('send_chat', { p_body: t }).then(function (r) {
+      ok.disabled = false;
+      if (r.error) return G.toast(ERR[r.error.message] || 'پیام ارسال نشد', 3);
+      inp.value = '';
+    });
+  };
+  sb.realtime.setAuth().then(function () {
+    sb.channel('chat', { config: { private: true } }).on('broadcast', { event: 'msg' }, function (e) {
+      add(e.payload);
+      if (box.style.display === 'none') btn.textContent = 'چت (' + (++unread) + ')';
+    }).subscribe();
+  });
+})();
