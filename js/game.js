@@ -310,6 +310,7 @@ function makeCar(mi,color,police){color=(color===undefined||color===null)?(DEFCO
   c.cat=M.cat;c.noEnter=false;c.baseV=M.vmax;
   if(police&&M.id!=='polsuv'&&M.id!=='border'){const hy=(M.H||1.28)+.06,s=M.id==='bike'?.5:1,a=bx(.5*s,.16,.3,basic(0xff2020),-.4*s,hy,-.1,g),b=bx(.5*s,.16,.3,basic(0x2060ff),.4*s,hy,-.1,g);c.lights=[a,b]}
   if(M.id==='bike'){const rd=makeHuman('male',{id:98,shift:.55,hue:.62,tint:.5,val:1.1});rd.g.position.set(.02,.4,-.1);pose(rd,0,0,.9);g.add(rd.g);c.rider=rd}
+  else if(police){const d=makeHuman('police');d.g.position.copy(c.seat);pose(d,0,0,1);g.add(d.g);c.drv=d}
   scene.add(g);V.push(c);return c;
 }
 function applyTint(c,ti){c.tint=ti;const T=TINTS[ti];c.glassBase=T.o;c.glassMat.color.setHex(T.c);c.glassMat.opacity=Math.min(.78,T.o+.12*c.glassHits)}
@@ -318,7 +319,8 @@ function setEng(c,l){c.eng=l;c.maxV=c.baseV*(1+.08*l+.05*(c.up?c.up.turbo:0))}
 function repairCar(c){for(const d of c.dent)if(d.cloned){d.mesh.geometry.dispose();d.mesh.geometry=d.orig;d.cloned=false}
   if(c.paint.vertexColors){c.paint.vertexColors=false;c.paint.needsUpdate=true}c.dents=0;if(c.dec){c.dec.n=0;c.dec.i=0;c.dec.geometry.setDrawRange(0,0)}
   c.hp=c.hpMax;c.engD=0;c.burn=0;c.shattered=false;c.glass.forEach(m=>{m.visible=true;m.userData.h=0});c.glassHits=0;applyTint(c,c.tint);c.dead=false;if(c.type==='burnt')c.type='parked';c.paint.color.setHex(c.paintHex)}
-const removeV=c=>{scene.remove(c.g);c.mats.forEach(m=>m.dispose());if(c.decal){c.decal.geometry.dispose()}const i=V.indexOf(c);if(i>=0)V.splice(i,1)};
+function removeDrv(c){if(!c.drv)return;c.drv.off=1;c.g.remove(c.drv.g);c.drv=null}
+const removeV=c=>{removeDrv(c);scene.remove(c.g);c.mats.forEach(m=>m.dispose());if(c.decal){c.decal.geometry.dispose()}const i=V.indexOf(c);if(i>=0)V.splice(i,1)};
 function place(c,x,z,h){c.pos.set(x,0,z);c.h=h;c.g.rotation.y=h}
 function laneSpot(off){
   for(let n=0;n<30;n++){
@@ -664,7 +666,7 @@ function shatterGlass(c,pt,rad){if(c.shattered)return;
   c.shattered=true;c.glass.forEach(m=>m.visible=false);const p=c.pos.clone();p.y=1.1;emit('glass',p,16,5,2.5,.07,1.1,9);sfxGlass(camDist(c.pos))}
 function damageCar(c,amt,pt,dir,col,zpt){if(c.dead||amt<=0)return;if(c===player.car&&(CH.carGod||CH.vis)){if(CH.vis&&pt&&amt>=3)dentCar(c,pt,dir,amt*1.6);return}const raw=amt,zm=zoneMul(c,pt||zpt);amt*=zm[0];if(col)amt*=.6;if(col&&c.hp>c.hpMax*.4)amt=Math.min(amt,c.hpMax*.3);c.hp=Math.max(0,c.hp-amt);if(zm[1])c.engD=(c.engD||0)+amt;if(pt&&raw>=3)dentCar(c,pt,dir,raw);
   if(c.hp<=0)explodeCar(c);if(c===player.car)updateBars()}
-function explodeCar(c){if(c.rider&&!c.riderGone)riderFall(c,V3(0,0,1));c.dead=true;c.hp=0;shatterGlass(c);const p=c.pos.clone();p.y=1;
+function explodeCar(c){if(c.rider&&!c.riderGone)riderFall(c,V3(0,0,1));c.dead=true;c.hp=0;removeDrv(c);shatterGlass(c);const p=c.pos.clone();p.y=1;
   emit('fire',p,26,9,4,.5,.9,-2);emit('smoke',p,14,5,3,.9,2,-1);emit('spark',p,20,12,4,.08,.7,8);sfxBoom(camDist(c.pos));if(camDist(c.pos)<30)shake=Math.max(shake,.6);
   c.paint.color.setHex(0x151515);c.type=c.type==='player'?'player':'burnt';c.alarm=0;c.v=0;c.vx=c.vz=0;
   for(const n of NPC)if(n.state!=='dead'&&Math.hypot(n.hm.g.position.x-c.pos.x,n.hm.g.position.z-c.pos.z)<7)killNPC(n,V3(0,0,1),true);
@@ -747,7 +749,8 @@ function stepCollide(c,dt){
           const pc=carSurf(c,a[0],a[1],-nx,-nz),po=carSurf(o,b[0],b[1],nx,nz);damageCar(c,(-vrn-3)*3.4,pc,n,true);damageCar(o,(-vrn-3)*3.4,po,n.clone().negate(),true);
           if(-vrn>24){shatterGlass(c);shatterGlass(o)}else if(-vrn>11){shatterGlass(c,mid,.4);shatterGlass(o,mid,.4)}else if(-vrn>7){glassHit(c,false,mid);glassHit(o,false,mid)}
           if(c===player.car&&-vrn>8)hurt((-vrn-8)*1.1,null,null);
-          if(c.type==='player'&&(o.type==='wreck'||o.type==='traffic')&&-vrn>5)crime(1)}
+          const rm=c===player.car?o:(o===player.car?c:null);
+          if(rm&&player.mode==='car'&&!rm.ramC&&((rm.engD||0)>rm.hpMax*.85||rm.hp<rm.hpMax*.1)){rm.ramC=true;crime(1)}}
         done=1}}}
   if(imp>4&&c.hitCd<=0){c.hitCd=.3;onImpact(c,imp,ip,id,isoft)}
   c.v=c.vx*Math.sin(c.h)+c.vz*Math.cos(c.h)}
@@ -778,7 +781,7 @@ function trafficAI(c,dt){
 function ejectDriver(c){c.g.updateMatrixWorld(true);spawnDriver(c,c.g.localToWorld(c.seat.clone()),c.g.localToWorld(c.out.clone()))}
 function startEnter(c){if(window.__enter&&window.__enter(c))return;
   if(c.rider&&!c.riderGone){c.riderGone=true;c.rider.g.visible=false;spawnCop(c)}
-  c.runaway=false;c.g.updateMatrixWorld(true);const jack=c.type==='traffic'&&c.hasDriver;c.jacked=jack;c.hasDriver=false;c.type='locked';c.v=0;c.vx=c.vz=0;c.pending=null;
+  removeDrv(c);c.runaway=false;c.g.updateMatrixWorld(true);const jack=c.type==='traffic'&&c.hasDriver;c.jacked=jack;c.hasDriver=false;c.type='locked';c.v=0;c.vx=c.vz=0;c.pending=null;
   player.mode='anim';player.anim={kind:'in',car:c,t:0,from:player.pos.clone(),fromRot:player.facing,opened:false,drv:false};syncWeapon();
   for(let i=NPC.length-1;i>=0;i--)if(NPC[i].state==='cop')removeNPC(NPC[i]);
   if(jack){crime(1);window.__claim('jack');toast('ماشین رو دزدیدی! پلیس میاد 🚨',4)}else if(c.police){crime(2)}}
@@ -845,6 +848,9 @@ function applyHit(hit,dir,dmg,by){
     if(!(gl&&(c.shattered||!hit.mesh.visible)))addDecal(c,lp,ln,gl?1:0,gl?.17:.055);emit('spark',pt,4,2.5,1.5,.035,.25,9);tone(.18*att(camDist(pt)),.06,2400,1200,'square');
     damageCar(c,dmg*.06,null,dir,false,pt);if(gl){glassHit(c,false,pt,hit.mesh);if(by&&window.__glass)window.__glass(c)}
     if(by){if(c.type==='police'||c.type==='cooldown')crime(2);else if(c.type==='traffic')crime(1)}
+    if(by&&gl&&(c.type==='police'||c.type==='cooldown')&&!c.rider){const q=c.g.worldToLocal(pt.clone());
+      if(q.x>.1&&q.y>.75&&++c.dShots>=3){c.type='wreck';c.wreckT=0;c.runaway=false;c.cop=true;emit('blood',pt,10,3,1.5,.06,.7,9);
+        if(c.drv){c.drv.g.rotation.x=.4;c.drv.g.rotation.z=.35}toast('راننده پلیس کشته شد!',2)}}
     if(c.type==='traffic'&&c.hasDriver){c.fear=Math.min(1.2,c.fear+.3);if(c.armedDriver)c.hostile=30;
       const lp2=c.g.worldToLocal(pt.clone());if(gl&&lp2.x>.1&&lp2.y>.75){c.dShots++;c.fear=1.2;if(c.dShots>=2)abandonCar(c)}}}
   else if(hit.type==='rider'){const c=hit.c;c.riderHp=(c.riderHp===undefined?60:c.riderHp)-dmg*(hit.zone==='head'?3:1);emit('blood',pt,7,3.5,1.5,.05,.6,9);sfxHit(camDist(pt));if(by)crime(2);if(c.riderHp<=0)riderFall(c,dir)}
@@ -1269,7 +1275,7 @@ bind('bCheat',()=>{if(!isAdmin())return;buildCheat();openPanel('cheat')});
 function cheatOff(){for(const k of['god','carGod','vis','noPol','anti','fly','flyCar','noclip','ammo','expl','jump','freeze'])CH[k]=false;CH.spd=1;CH.cspd=1}
 function setWanted(n){wanted=n;evadeT=0;drawStars();if(!n)for(const c of V)if(c.type==='police')c.type='cooldown'}
 function curPos(){return player.mode==='car'&&player.car?player.car.pos:(player.mode==='jet'&&player.jet?player.jet.pos:player.pos)}
-function spawnCheatCar(mi,police){const p=curPos(),a=cam.yaw,x=p.x+Math.sin(a)*9,z=p.z+Math.cos(a)*9,c=police?makeCar(0,0xf2f2f2,true):makeCar(mi,pick(COLS));place(c,x,z,a);c.type='parked';c.locked=false;if(police){c.hpMax=c.hp=carHP(c.model)}c.g.position.y=0;toast('ماشین ساخته شد',1.5)}
+function spawnCheatCar(mi,police){const p=curPos(),a=cam.yaw,x=p.x+Math.sin(a)*9,z=p.z+Math.cos(a)*9,c=police?makeCar(0,0xf2f2f2,true):makeCar(mi,pick(COLS));removeDrv(c);place(c,x,z,a);c.type='parked';c.locked=false;if(police){c.hpMax=c.hp=carHP(c.model)}c.g.position.y=0;toast('ماشین ساخته شد',1.5)}
 function teleport(x,z){const c=player.mode==='car'&&player.car,gy=MM.on?mmGround(x,z,0,0,true):0;if(c){c.pos.set(x,gy,z);c.vx=c.vz=c.v=0;c.tInit=0}else{player.pos.set(x,.08+gy,z)}}
 function explodeAt(p){emit('fire',p,16,7,3,.5,.8,-2);emit('smoke',p,8,4,3,.9,1.6,-1);emit('spark',p,12,9,3,.07,.6,8);sfxBoom(camDist(p));if(camDist(p)<30)shake=Math.max(shake,.35);
   for(const n of NPC)if(n.state!=='dead'&&Math.hypot(n.hm.g.position.x-p.x,n.hm.g.position.z-p.z)<5)killNPC(n,V3(n.hm.g.position.x-p.x,0,n.hm.g.position.z-p.z).normalize(),false);

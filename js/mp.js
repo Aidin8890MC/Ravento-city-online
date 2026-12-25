@@ -51,16 +51,16 @@
     var s = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(cv), transparent: true, depthWrite: false }));
     s.scale.set(2, .5, 1); return s;
   }
-  function mkCar(model, color) {
+  function mkCar(model, color, pol) {
     if (isAir(model)) return mkAir(model);
     var mi = -1; for (var i = 0; i < G.MODS.length; i++) if (G.MODS[i].id === model) mi = i;
     if (mi < 0) return null;
-    var c = G.makeCar(mi, color), k = G.V.indexOf(c); if (k >= 0) G.V.splice(k, 1);
+    var c = G.makeCar(mi, color, pol), k = G.V.indexOf(c); if (k >= 0) G.V.splice(k, 1);
     return c;
   }
   function dropCar(c) {
     if (!c || c === G.player.car) return;
-    if (G.V.indexOf(c) >= 0) G.removeV(c); else { G.scene.remove(c.g); (c.mats || []).forEach(function (x) { x.dispose(); }); }
+    if (G.V.indexOf(c) >= 0) G.removeV(c); else { if (c.drv) c.drv.off = 1; G.scene.remove(c.g); (c.mats || []).forEach(function (x) { x.dispose(); }); }
   }
   /* the car a player left behind */
   function parked(o, v) {
@@ -206,7 +206,7 @@
     d.l.forEach(function (e) {
       var key = d.id + e[0], q = cops[key];
       if (!q) {
-        var car = e[4] ? mkCar(e[4], e[5]) : null, hum = e[4] ? null : G.makeHuman('police');
+        var car = e[4] ? mkCar(e[4], e[5], true) : null, hum = e[4] ? null : G.makeHuman('police');
         if (!car && !hum) return; if (hum) G.scene.add(hum.g);
         q = cops[key] = { car: car, hum: hum, ph: 0 }; (car || hum).g.position.set(e[1], car ? 0 : .08, e[2]);
       }
