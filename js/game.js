@@ -588,7 +588,8 @@ const CH={on:false,god:false,carGod:false,vis:false,noPol:false,anti:false,spd:1
 const POLP={easy:{cnt:[0,1,3,4,6,8,10],night:1.25,hp:[0,150,190,230,300,360,400],vmax:[0,26,36,46,52,58,62],evD:80,evT:5,reloc:99999,shoot:.6,cap:7,fire:.6},
  medium:{cnt:[0,2,4,6,8,10,12],night:1.5,hp:[0,200,250,300,330,370,400],vmax:[0,32,46,60,62,64,66],evD:110,evT:10,reloc:520,shoot:.85,cap:10,fire:.85},
  hard:{cnt:[0,3,5,8,10,12,14],night:2,hp:[0,200,250,300,330,370,400],vmax:[0,56,62,68,70,72,74],evD:115,evT:22,reloc:330,shoot:1,cap:12,fire:1}};
-const POL=()=>wanted>=6?POLP.hard:(POLP[SET.pol]||POLP.medium);
+const POL=()=>wanted>=6?POLP.hard:(POLP[NET.me.is_admin===true?SET.pol:NET.playerPol]||POLP.medium);
+const pullPol=()=>NET.rpc('get_player_pol').then(v=>{NET.playerPol=v}).catch(()=>{});pullPol();setInterval(pullPol,15000);
 function saveGame(){NET.saveSettings(SET);try{localStorage.setItem(SAVE_KEY,JSON.stringify({money:money,reg:REG,set:SET,cool:COOL}))}catch(e){}}
 function updateReg(c){REG={id:c.model.id,color:c.paintHex,eng:c.eng,tint:c.tint,up:c.up};saveGame()}
 const START={x:31,z:11.5},START0={x:31,z:11.5};
@@ -1244,7 +1245,8 @@ function openPanel(id){menuOpen=true;['settings','cheat','garage'].forEach(i=>$(
 const POLNAME={easy:'آسون',medium:'متوسط',hard:'سخت'};
 function buildSettings(){$('sbody').innerHTML='<div class="gt">تنظیمات</div>'+
   '<button data-s="shake">لرزش دوربین: '+(SET.shake?'روشن':'خاموش')+'</button>'+
-  '<div class="gr">سختی پلیس</div><div class="gs2">'+['easy','medium','hard'].map(k=>'<button data-s="pol" data-v="'+k+'"'+(SET.pol===k?' class="on"':'')+'>'+POLNAME[k]+'</button>').join('')+'</div>'+
+  (isAdmin()?'<div class="gr">سختی پلیس</div><div class="gs2">'+['easy','medium','hard'].map(k=>'<button data-s="pol" data-v="'+k+'"'+(SET.pol===k?' class="on"':'')+'>'+POLNAME[k]+'</button>').join('')+'</div>'+
+  '<div class="gr">سختی پلیس برای پلیرها</div><div class="gs2">'+['easy','medium','hard'].map(k=>'<button data-s="ppol" data-v="'+k+'"'+(NET.playerPol===k?' class="on"':'')+'>'+POLNAME[k]+'</button>').join('')+'</div>':'')+
   '<div class="gr">کیفیت گرافیک</div><div class="gs2">'+['low','mid','high'].map(k=>'<button data-s="gfx" data-v="'+k+'"'+(SET.gfx===k?' class="on"':'')+'>'+GFXN[k]+'</button>').join('')+'</div>'+
   (isAdmin()?'<div class="gr">کد چیت</div><div class="gs2"><input id="cc" placeholder="چیت کد" autocomplete="off"><button data-s="code">ثبت</button></div>':'')+
   (()=>{const sl=(k,t)=>'<div class="gs2" style="align-items:center;gap:8px"><span style="min-width:54px">'+t+'</span><input type="range" min="0" max="100" value="'+SET[k]+'" data-r="'+k+'" style="flex:1"><span id="v_'+k+'" style="min-width:26px">'+SET[k]+'</span></div>';return '<div class="gr">تمرکز ایم جنگنده (وقتی کسی دنبالت نیست)</div>'+sl('aimCar','ماشین')+sl('aimNpc','آدم')+sl('aimBld','ساختمان')})()+'<button data-s="close" class="gx">ادامه بازی</button>'}
@@ -1252,7 +1254,8 @@ $('sbody').addEventListener('input',e=>{const t=e.target;if(t.dataset&&t.dataset
 $('settings').addEventListener('click',e=>{const t=e.target.closest('[data-s]');if(!t)return;const a=t.dataset.s;
   if(a==='close'){closePanels();saveGame();return}
   if(a==='shake'){SET.shake=!SET.shake;if(!SET.shake)shake=0}
-  else if(a==='pol'){SET.pol=t.dataset.v;toast('پلیس: '+POLNAME[SET.pol],2)}
+  else if(a==='pol'){if(!isAdmin())return;SET.pol=t.dataset.v;toast('پلیس: '+POLNAME[SET.pol],2)}
+  else if(a==='ppol'){if(!isAdmin())return;const k=t.dataset.v;NET.rpc('admin_set_player_pol',{p_pol:k}).then(()=>{NET.playerPol=k;toast('پلیس پلیرها: '+POLNAME[k],2);buildSettings()}).catch(()=>toast('ذخیره نشد',3));return}
   else if(a==='gfx'){SET.gfx=t.dataset.v;applyGfx();toast('گرافیک: '+GFXN[SET.gfx],2)}
   else if(a==='code'){const v=($('cc').value||'').trim();if(isAdmin()&&v.toLowerCase()==='modmenu'){CH.on=true;$('bCheat').style.display='flex';toast('منوی چیت فعال شد',2.5);saveGame();closePanels();return}else toast('کد اشتباهه',2)}
   saveGame();buildSettings()});
@@ -1297,8 +1300,8 @@ $('cheat').addEventListener('click',e=>{const t=e.target.closest('[data-c]');if(
   else if(a==='heal'){player.hp=100;updateBars()}
   else if(a==='fix'){if(player.car){repairCar(player.car);updateBars()}}
   else if(a==='spd')CH.spd=v;else if(a==='cspd')CH.cspd=v;
-  else if(a==='money'){const m=Math.max(0,Math.floor(+($('mval').value||0)));money=0;setMoney(m)}
-  else if(a==='addm')setMoney(10000);
+  else if(a==='money'||a==='addm'){const m=a==='addm'?Number(NET.me.money)+10000:Math.max(0,Math.floor(+($('mval').value||0)));
+    NET.rpc('cheat_set_money',{p_amount:Math.min(1e9,m)}).then(x=>{NET.me.money=Number(x);setMoney(0);buildCheat();toast('پول: $'+x,2)}).catch(()=>toast('پول تنظیم نشد',3));return}
   else if(a==='time')NIGHT.tod=v;
   else if(a==='tp'){teleport(TP[v][1],TP[v][2]);closePanels()}
   buildCheat()});
@@ -1404,7 +1407,7 @@ function explM(m,tg,hb){m.on=false;if(!hb&&tg&&tg.bld)hb=tg;if(hb&&hb.bld&&m.own
   if(tg&&(tg.type==='jet'||tg.type==='heli')){damageAir(tg,m.owner==='player'?110:38,null)}
   blast(p,m.owner==='player'?13:11,m.owner==='player'?80:50,false,tg)}
 /* player flight */
-function startAir(a){if(!a.hpMax){a.hpMax=a.type==='heli'?3000:5000;a.hp=a.hpMax}a.state='player';player.jet=a;player.mode='jet';player.hum.g.visible=false;player.weapon=-1;syncWeapon();a.thr=0;a.speed=0;crimeMil(6);cam.yaw=a.yaw;updateBars()}
+function startAir(a){if(window.__air&&window.__air(a))return;if(!a.hpMax){a.hpMax=a.type==='heli'?3000:5000;a.hp=a.hpMax}a.state='player';player.jet=a;player.mode='jet';player.hum.g.visible=false;player.weapon=-1;syncWeapon();a.thr=0;a.speed=0;crimeMil(6);cam.yaw=a.yaw;updateBars()}
 function exitAir(a){const rx=Math.cos(a.yaw)*9,rz=-Math.sin(a.yaw)*9;a.state='parked';a.speed=0;a.thr=0;player.jet=null;player.mode='foot';player.pos.set(a.pos.x+rx,.08,a.pos.z+rz);player.hum.g.visible=true;scene.add(player.hum.g);player.hum.g.rotation.set(0,0,0);player.facing=a.yaw;pose(player.hum,0,0,0);syncWeapon()}
 function heliPhys(dt,i,a){
   const up=(gas?1:0)+(keys.ShiftLeft?1:0)-(brk?1:0)-(keys.ControlLeft?1:0),air=a.pos.y>.3;
@@ -1556,7 +1559,7 @@ drawStars();setMoney(0);updateBars();syncWeapon();toast('نزدیک ماشین �
 setTimeout(()=>{const e=$('credit');if(e)e.style.opacity=0},10000);
 requestAnimationFrame(loop);
 window.__eject=c=>{const h=player.hum.g;scene.add(h);h.position.set(c.pos.x+Math.cos(c.h)*2.5,.08,c.pos.z-Math.sin(c.h)*2.5);h.rotation.set(0,c.h,0);h.visible=true;player.mode='foot';player.car=null;player.anim=null;player.pos=h.position;menuOpen=false;$('garage').style.display='none';updateBars();syncWeapon()};
-window.__mp={scene,makeHuman,makeCar,pose,MODS,V,player,hurt,damageCar,tracer,flash,sfxShot,sfxHit,sfxCrash,emit,camDist,attachGun,shops,toast,sfxCash,setMoney,syncWeapon,NPC,addNPC,removeNPC,removeV,place,damageNPC,explodeCar,laneSpot,LANE,setEng,setPaint,applyTint,startEnter};
+window.__mp={scene,makeHuman,makeCar,pose,MODS,V,player,hurt,damageCar,tracer,flash,sfxShot,sfxHit,sfxCrash,emit,camDist,attachGun,shops,toast,sfxCash,setMoney,syncWeapon,NPC,addNPC,removeNPC,removeV,place,damageNPC,explodeCar,laneSpot,LANE,setEng,setPaint,applyTint,startEnter,AIR,makeAir,removeAir,startAir,exitAir,airOrient,damageAir};
 window.__game={V,NPC,player,cam,shops,get wanted(){return wanted},get state(){return state},keys,joy,startEnter,startBreak,interactTarget,fire,castRay,damageCar,hurt,killNPC,explodeCar,crime,syncWeapon,MODS,makeCar,place,dentCar,shatterGlass,enemyShoot,applyHit,AIR,MSL,MI,inBase,startAir,airDirector,get baseAlert(){return baseAlert},crimeMil,makeAir,CH,SET,COOL,startMission,get mis(){return mis},setWanted,spawnCheatCar,explodeAt,POL,NIGHT,missionEnd,curPos};
 })();
 

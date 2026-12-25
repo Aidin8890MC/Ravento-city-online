@@ -5,6 +5,44 @@
   if (!G || !NET.me) return;
   var CELL = 300, chans = {}, others = {}, myCell = '', lastSend = 0, lastKey = '', lastCar = null, lastShot = 0;
   var r2 = function (n) { return Math.round(n * 100) / 100; };
+  var lastAir = null;
+  var isAir = function (id) { return /^(f22|fighter2|heli)$/.test(id); };
+  function mkAir(model) { var a = G.makeAir(model); G.AIR.splice(G.AIR.indexOf(a), 1); return a; }
+  /* a spawned aircraft comes in from far away and lands at (x, z) */
+  window.__fly = function (a, x, z, h, done) {
+    var t0 = performance.now(); a.yaw = h; a.state = 'arriving';
+    (function step() {
+      var k = Math.min(1, (performance.now() - t0) / 7000), left = (1 - k) * (1 - k);
+      a.pos.set(x - Math.sin(h) * 700 * left, 180 * left, z - Math.cos(h) * 700 * left);
+      a.pitch = 0; a.roll = 0; G.airOrient(a);
+      if (k < 1) return requestAnimationFrame(step);
+      if (a.state === 'arriving') a.state = 'parked';
+      if (done) done();
+    })();
+  };
+  window.__hide = {};
+  window.__arrive = function (d) { emitNet('a', d); };
+  function onArrive(m) {
+    var d = m.payload; if (!others[d.id] || !isAir(d.m)) return;
+    window.__hide[d.v] = performance.now() + 7200;
+    var a = mkAir(d.m); window.__fly(a, +d.x, +d.z, +d.h, function () { G.scene.remove(a.g); });
+  }
+  /* an unregistered aircraft a player left somewhere */
+  function left(o, v) {
+    var key = v ? v.m + ':' + v.p.join() : '';
+    if (key === o.akey) return; o.akey = key;
+    if (o.plane && o.plane !== G.player.jet && !o.plane.srv && o.plane.ghost) G.removeAir(o.plane);
+    o.plane = null;
+    if (v && isAir(v.m)) { o.plane = G.makeAir(v.m); o.plane.pos.fromArray(v.p); o.plane.yaw = v.h; o.plane.ghost = o.uid; G.airOrient(o.plane); }
+  }
+  window.__takeAir = function (a) {
+    var o = others[a.ghost]; if (o && o.plane === a) o.plane = null;
+    emitNet('t2', { to: a.ghost }); a.ghost = null;
+  };
+  function onTakeAir(m) {
+    var d = m.payload; if (d.to !== NET.me.id || !lastAir || lastAir === G.player.jet) return;
+    if (!lastAir.srv) G.removeAir(lastAir); lastAir = null;
+  }
 
   function label(name) {
     var cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
@@ -14,6 +52,7 @@
     s.scale.set(2, .5, 1); return s;
   }
   function mkCar(model, color) {
+    if (isAir(model)) return mkAir(model);
     var mi = -1; for (var i = 0; i < G.MODS.length; i++) if (G.MODS[i].id === model) mi = i;
     if (mi < 0) return null;
     var c = G.makeCar(mi, color), k = G.V.indexOf(c); if (k >= 0) G.V.splice(k, 1);
@@ -21,7 +60,7 @@
   }
   function dropCar(c) {
     if (!c || c === G.player.car) return;
-    if (G.V.indexOf(c) >= 0) G.removeV(c); else { G.scene.remove(c.g); c.mats.forEach(function (x) { x.dispose(); }); }
+    if (G.V.indexOf(c) >= 0) G.removeV(c); else { G.scene.remove(c.g); (c.mats || []).forEach(function (x) { x.dispose(); }); }
   }
   /* the car a player left behind */
   function parked(o, v) {
@@ -32,10 +71,10 @@
     if (o.park && o.park !== G.player.car) G.place(o.park, v.p[0], v.p[2], v.h);
   }
   function drop(o) {
-    if (o.car) { G.scene.remove(o.car.g); o.car.mats.forEach(function (m) { m.dispose(); }); o.car = null; }
+    if (o.car) { G.scene.remove(o.car.g); (o.car.mats || []).forEach(function (m) { m.dispose(); }); o.car = null; }
     if (o.hum) { G.scene.remove(o.hum.g); o.hum = null; }
   }
-  function remove(id) { var o = others[id]; if (!o) return; drop(o); parked(o, null); G.scene.remove(o.tag); o.tag.material.map.dispose(); o.tag.material.dispose(); delete others[id]; }
+  function remove(id) { var o = others[id]; if (!o) return; drop(o); parked(o, null); left(o, null); G.scene.remove(o.tag); o.tag.material.map.dispose(); o.tag.material.dispose(); delete others[id]; }
 
   function onState(m) {
     var d = m.payload; if (!d || d.id === NET.me.id || !Array.isArray(d.p)) return;
@@ -48,7 +87,7 @@
       if (!o.car) { o.hum = G.makeHuman('male', { id: 99, shift: 0, hue: 0, tint: .5, val: 1.15 }); G.scene.add(o.hum.g); }
       (o.car || o.hum).g.position.fromArray(d.p);
     }
-    parked(o, d.v);
+    parked(o, d.v); left(o, d.va);
     if (o.hum) {
       if (d.w >= 0 && !o.gun) o.gun = G.attachGun(o.hum);
       if (o.gun) o.gun.guns.forEach(function (g, i) { g.visible = d.w === i; });
@@ -89,7 +128,7 @@
     var d = m.payload, t = performance.now(); if (d.to !== NET.me.id || !others[d.id] || t - (hits[d.id] || 0) < 80) return;
     hits[d.id] = t;
     var n = Math.max(0, Math.min(60, +d.d || 0)), P = G.player;
-    if (P.mode === 'car' && P.car) { G.damageCar(P.car, n * .25); G.hurt(n * .35); } else G.hurt(n);
+    if (P.mode === 'jet' && P.jet) G.damageAir(P.jet, n * 3); else if (P.mode === 'car' && P.car) { G.damageCar(P.car, n * .25); G.hurt(n * .35); } else G.hurt(n);
   }
 
   /* ---- collisions: each side resolves and damages its own car ---- */
@@ -256,7 +295,14 @@
 
   function send() {
     var ch = chans[myCell], P = G.player, now = performance.now();
-    if (!ch || ch.state !== 'joined' || (P.mode !== 'car' && P.mode !== 'foot')) return;
+    if (!ch || ch.state !== 'joined' || (P.mode !== 'car' && P.mode !== 'foot' && P.mode !== 'jet')) return;
+    var j = P.mode === 'jet' ? P.jet : null;
+    if (j) {
+      lastAir = j;
+      var e = { id: NET.me.id, u: NET.me.username, p: [r2(j.pos.x), r2(j.pos.y), r2(j.pos.z)], h: r2(j.g.rotation.y), m: j.id, c: 0, air: 1, rx: r2(j.g.rotation.x), rz: r2(j.g.rotation.z) };
+      var ek = JSON.stringify(e); if (ek === lastKey && now - lastSend < 1000) return;
+      lastKey = ek; lastSend = now; ch.send({ type: 'broadcast', event: 's', payload: e }); return;
+    }
     var c = P.mode === 'car' ? P.car : null, pos = c ? c.pos : P.pos;
     var d = { id: NET.me.id, u: NET.me.username, p: [r2(pos.x), r2(pos.y), r2(pos.z)], h: r2(c ? c.g.rotation.y : P.hum.g.rotation.y) };
     if (c) { d.m = c.model.id; d.c = c.paintHex; d.rx = r2(c.g.rotation.x); d.rz = r2(c.g.rotation.z); if (c.dead) d.x = 1; lastCar = c; }
@@ -264,18 +310,20 @@
       d.w = P.weapon;
       if (lastCar && !lastCar.srv && !lastCar.dead && G.V.indexOf(lastCar) >= 0) d.v = { m: lastCar.model.id, c: lastCar.paintHex, p: [r2(lastCar.pos.x), r2(lastCar.pos.y), r2(lastCar.pos.z)], h: r2(lastCar.g.rotation.y) };
     }
+    var a = lastAir;
+    if (a && !a.srv && a.state === 'parked' && G.AIR.indexOf(a) >= 0 && !(a.home && Math.hypot(a.pos.x - a.home.x, a.pos.z - a.home.z) < 5)) d.va = { m: a.id, p: [r2(a.pos.x), r2(a.pos.y), r2(a.pos.z)], h: r2(a.yaw) };
     var key = JSON.stringify(d); if (key === lastKey && now - lastSend < 1000) return;
     lastKey = key; lastSend = now;
     ch.send({ type: 'broadcast', event: 's', payload: d });
   }
 
   function cells() {
-    var P = G.player, pos = P.mode === 'car' && P.car ? P.car.pos : P.pos;
+    var P = G.player, pos = P.mode === 'car' && P.car ? P.car.pos : (P.mode === 'jet' && P.jet ? P.jet.pos : P.pos);
     var cx = Math.floor(pos.x / CELL), cz = Math.floor(pos.z / CELL), want = {};
     for (var a = -1; a <= 1; a++) for (var b = -1; b <= 1; b++) want['cell:' + (cx + a) + ':' + (cz + b)] = 1;
     myCell = 'cell:' + cx + ':' + cz;
     Object.keys(want).forEach(function (t) {
-      if (!chans[t]) chans[t] = sb.channel(t, { config: { private: true, broadcast: { self: false } } }).on('broadcast', { event: 's' }, onState).on('broadcast', { event: 'f' }, onShot).on('broadcast', { event: 'h' }, onHit).on('broadcast', { event: 'n' }, onWorld).on('broadcast', { event: 'k' }, onKill).on('broadcast', { event: 'p' }, onPolice).on('broadcast', { event: 't' }, onTake).subscribe();
+      if (!chans[t]) chans[t] = sb.channel(t, { config: { private: true, broadcast: { self: false } } }).on('broadcast', { event: 's' }, onState).on('broadcast', { event: 'f' }, onShot).on('broadcast', { event: 'h' }, onHit).on('broadcast', { event: 'n' }, onWorld).on('broadcast', { event: 'k' }, onKill).on('broadcast', { event: 'p' }, onPolice).on('broadcast', { event: 't' }, onTake).on('broadcast', { event: 'a' }, onArrive).on('broadcast', { event: 't2' }, onTakeAir).subscribe();
     });
     Object.keys(chans).forEach(function (t) { if (!want[t]) { sb.removeChannel(chans[t]); delete chans[t]; } });
   }
@@ -293,7 +341,7 @@
       g.rotation.y += Math.atan2(Math.sin(d.h - g.rotation.y), Math.cos(d.h - g.rotation.y)) * f;
       if (o.car) { g.rotation.x = d.rx || 0; g.rotation.z = d.rz || 0; }
       else { var walk = Math.min(1, far * 2); o.ph += dt * 9 * walk; G.pose(o.hum, o.ph, walk * .8, 0); }
-      if (o.car) { collide(o, now); if (d.x && Math.random() < .2) G.emit('fire', p.clone().setY(p.y + 1), 3, 2, 2, .5, .7, -2); }
+      if (o.car) { if (!d.air) collide(o, now); if (d.x && Math.random() < .2) G.emit('fire', p.clone().setY(p.y + 1), 3, 2, 2, .5, .7, -2); }
       o.tag.position.set(p.x, p.y + (o.car ? 2.4 : 2.3), p.z);
     });
     follow(1 - Math.exp(-dt * 8)); followPolice(1 - Math.exp(-dt * 8), dt);
