@@ -980,6 +980,10 @@ const pup=e=>{if(e.pointerId===joyId){joyId=null;joy.x=joy.y=0;jk.style.transfor
 addEventListener('pointerup',pup);addEventListener('pointercancel',pup);
 function bind(id,dn,upf){const el=$(id);el.addEventListener('pointerdown',e=>{e.stopPropagation();auResume();dn()});const u=()=>upf&&upf();el.addEventListener('pointerup',u);el.addEventListener('pointercancel',u);el.addEventListener('pointerleave',u)}
 const ZOOMS=[1,.65,.3,1.5,2.1];let zi=0;
+/* panels open on pointerdown, so the same tap's click could land on a button that just appeared: accept clicks only if the press began inside the panel */
+let downPanel=null;const panelOf=e=>e.target.closest&&e.target.closest('#garage,#settings,#cheat');
+addEventListener('pointerdown',e=>{downPanel=panelOf(e)},true);
+addEventListener('click',e=>{const p=panelOf(e);if(p&&p!==downPanel){e.stopPropagation();e.preventDefault()}},true);
 bind('bAct',()=>{actReq=true});bind('bJump',()=>{jumpReq=true;jumpHeld=true},()=>{jumpHeld=false});bind('bRun',()=>{runHeld=true},()=>{runHeld=false});
 bind('bView',()=>{cam.fp=!cam.fp;syncWeapon()});
 bind('bZoom',()=>{zi=(zi+1)%ZOOMS.length;cam.zoom=ZOOMS[zi];toast('زوم: '+['عادی','نزدیک','خیلی نزدیک','دور','خیلی دور'][zi],1)});
@@ -1019,7 +1023,7 @@ function buildGarage(c){const U=Object.assign({},UP0,c.up||{}),cost=Math.round(8
    '<button data-a="repair">'+(dmg?'تعمیر ($'+cost+')':'ماشین سالمه')+'</button>'+
    '<button data-a="reg">'+(window.__regLabel?window.__regLabel(c):'ثبت')+'</button>'+
    '<button data-a="close" class="gx">بستن</button>'}
-function spend(x){if(money<x){toast('پول کافی نداری',2);return false}setMoney(-x);sfxCash();return true}
+function spend(x){if(NET.debug){sfxCash();return true}if(money<x){toast('پول کافی نداری',2);return false}setMoney(-x);sfxCash();return true}
 $('garage').addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t)return;const c=player.car,a=t.dataset.a,v=+t.dataset.v;if(a==='close'||!c){menuOpen=false;$('garage').style.display='none';return}
   if(window.__up&&window.__up(c,a,v)){}
   else if(a==='paint'&&c.paintHex!==v&&spend(150))setPaint(c,v);
@@ -1145,7 +1149,7 @@ function wantedUpdate(dt){
   let tr=0;for(const c of V)if(c.type==='traffic')tr++;if(tr<(MM.on?MM.traffic:75+Math.round(NIGHT.f*30))&&Math.random()<dt*6)addTraffic(true);
   let np=0;for(const n of NPC)if(n.state!=='dead')np++;if(np<(MM.on?MM.npc:70+Math.round(NIGHT.f*35))&&Math.random()<dt*3)addNPC(true);
   for(const c of V)if((c.type==='traffic'||c.type==='parked')&&!c.reg&&Math.hypot(c.pos.x-pp.x,c.pos.z-pp.z)>700)removeV(c);
-  for(const s of shops){if(s.cool>0)s.cool-=dt;s.mk.visible=!MM.on&&s.cool<=0;}
+  for(const s of shops){if(NET.debug)s.cool=0;if(s.cool>0)s.cool-=dt;s.mk.visible=!MM.on&&s.cool<=0;}
   if(alarmT>0){alarmT-=dt;if(((alarmT*3)|0)!==(((alarmT+dt)*3)|0))sfxBeep()}}
 
 /* ---------- day / night ---------- */
@@ -1257,7 +1261,7 @@ $('settings').addEventListener('click',e=>{const t=e.target.closest('[data-s]');
   else if(a==='pol'){if(!isAdmin())return;SET.pol=t.dataset.v;toast('پلیس: '+POLNAME[SET.pol],2)}
   else if(a==='ppol'){if(!isAdmin())return;const k=t.dataset.v;NET.rpc('admin_set_player_pol',{p_pol:k}).then(()=>{NET.playerPol=k;toast('پلیس پلیرها: '+POLNAME[k],2);buildSettings()}).catch(()=>toast('ذخیره نشد',3));return}
   else if(a==='gfx'){SET.gfx=t.dataset.v;applyGfx();toast('گرافیک: '+GFXN[SET.gfx],2)}
-  else if(a==='code'){const v=($('cc').value||'').trim();if(isAdmin()&&v.toLowerCase()==='modmenu'){CH.on=true;$('bCheat').style.display='flex';toast('منوی چیت فعال شد',2.5);saveGame();closePanels();return}else toast('کد اشتباهه',2)}
+  else if(a==='code'){const v=($('cc').value||'').trim();if(isAdmin()&&v.toLowerCase()==='modmenu'){CH.on=true;$('bCheat').style.display='flex';toast('منوی چیت فعال شد',2.5);saveGame();closePanels();return}else if(isAdmin()&&v.toLowerCase()==='debug'){NET.rpc('set_debug',{p_on:true,p_token:NET.token}).then(()=>{NET.debug=true;CH.on=true;$('bCheat').style.display='flex';toast('حالت Debug فعال شد: محدودیت‌ها برداشته شد',3)}).catch(()=>toast('Debug فعال نشد',3));closePanels();return}else toast('کد اشتباهه',2)}
   saveGame();buildSettings()});
 bind('bSet',()=>{buildSettings();openPanel('settings')});
 bind('bCheat',()=>{if(!isAdmin())return;buildCheat();openPanel('cheat')});
@@ -1289,7 +1293,7 @@ function buildCheat(){const tg=(k,t)=>'<button data-c="'+k+'"'+(CH[k]?' class="o
   '<button data-c="hide" class="gx">بستن موقت</button><button data-c="off" class="gx2">بستن کامل</button>'}
 $('cheat').addEventListener('click',e=>{const t=e.target.closest('[data-c]');if(!t)return;const a=t.dataset.c,v=+t.dataset.v;
   if(a==='hide'){closePanels();return}
-  if(a==='off'){cheatOff();CH.on=false;$('bCheat').style.display='none';closePanels();toast('چیت‌ها غیرفعال شدن',2);return}
+  if(a==='off'){if(NET.debug){NET.debug=false;NET.rpc('set_debug',{p_on:false,p_token:NET.token}).catch(()=>toast('Debug روی سرور خاموش نشد؛ بازی را ببند و باز کن',4))}cheatOff();CH.on=false;$('bCheat').style.display='none';closePanels();toast('چیت‌ها غیرفعال شدن',2);return}
   if(['god','carGod','vis','noPol','anti','fly','flyCar','noclip','ammo','expl','jump','freeze'].indexOf(a)>=0){CH[a]=!CH[a];
     if(a==='noPol'&&CH.noPol){for(const c of V)if(c.type==='police'||c.type==='cooldown')removeV(c);for(let i=NPC.length-1;i>=0;i--)if(NPC[i].state==='cop')removeNPC(NPC[i])}
     if(a==='fly'&&!CH.fly){player.vy=0}}
@@ -1315,7 +1319,7 @@ for(const k in MS){const m=MS[k];m.mk=new THREE.Mesh(new THREE.CylinderGeometry(
   m.lb=labelSprite(m.name,m.col);m.lb.position.set(m.x,16,m.z);scene.add(m.lb)}
 const cpMark=[0,1].map(i=>{const m=new THREE.Mesh(new THREE.CylinderGeometry(i?2:3.2,i?2:3.2,26,14,1,true),new THREE.MeshBasicMaterial({color:i?0x66ccff:0xffd24a,transparent:true,opacity:i?.25:.5,depthWrite:false,side:THREE.DoubleSide}));m.visible=false;scene.add(m);return m});
 let mis=null;
-const coolLeft=k=>Math.max(0,(COOL[k]||0)-Date.now());
+const coolLeft=k=>NET.debug?0:Math.max(0,(COOL[k]||0)-Date.now());
 function nearMission(){if(MM.on)return null;const p=curPos();for(const k in MS)if(Math.hypot(p.x-MS[k].x,p.z-MS[k].z)<9)return k;return null}
 function startMission(k){
   if(mis){toast('یه ماموریت فعاله',2);return}

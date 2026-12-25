@@ -92,7 +92,7 @@
   var waitUntil = 0;
   function syncWait() { return rpc('garage_wait_left').then(function (n) { waitUntil = Date.now() + (n || 0) * 1000; }); }
   function waitText() {
-    var n = Math.ceil((waitUntil - Date.now()) / 1000);
+    var n = NET.debug ? 0 : Math.ceil((waitUntil - Date.now()) / 1000);
     return n > 0 ? Math.floor(n / 60) + ':' + ('0' + n % 60).slice(-2) : '';
   }
   setInterval(function () {
