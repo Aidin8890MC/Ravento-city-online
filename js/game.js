@@ -779,9 +779,10 @@ function trafficAI(c,dt){
 
 /* ---------- enter / exit / break window ---------- */
 function ejectDriver(c){c.g.updateMatrixWorld(true);spawnDriver(c,c.g.localToWorld(c.seat.clone()),c.g.localToWorld(c.out.clone()))}
-function startEnter(c){if(window.__enter&&window.__enter(c))return;
+const copInside=c=>(c.drv&&!c.drvDead)||(c.police&&c.rider&&!c.riderGone);
+function startEnter(c){if(copInside(c))return;if(window.__enter&&window.__enter(c))return;
   if(c.rider&&!c.riderGone){c.riderGone=true;c.rider.g.visible=false;spawnCop(c)}
-  removeDrv(c);c.runaway=false;c.g.updateMatrixWorld(true);const jack=c.type==='traffic'&&c.hasDriver;c.jacked=jack;c.hasDriver=false;c.type='locked';c.v=0;c.vx=c.vz=0;c.pending=null;
+  c.runaway=false;c.g.updateMatrixWorld(true);const jack=c.type==='traffic'&&c.hasDriver;c.jacked=jack;c.hasDriver=false;c.type='locked';c.v=0;c.vx=c.vz=0;c.pending=null;
   player.mode='anim';player.anim={kind:'in',car:c,t:0,from:player.pos.clone(),fromRot:player.facing,opened:false,drv:false};syncWeapon();
   for(let i=NPC.length-1;i>=0;i--)if(NPC[i].state==='cop')removeNPC(NPC[i]);
   if(jack){crime(1);window.__claim('jack');toast('ماشین رو دزدیدی! پلیس میاد 🚨',4)}else if(c.police){crime(2)}}
@@ -792,7 +793,7 @@ function startExit(c){
     player.mode='foot';player.car=null;player.pos=h.position;c.type='wreck';c.wreckT=0;setTimeout(()=>{c.doorT=0},500);
     hurt((sp-3)*1.3,null,null);toast('از ماشین در حال حرکت پریدی!',2);syncWeapon();return}
   c.v=0;c.vx=c.vz=0;player.mode='anim';player.anim={kind:'out',car:c,t:0}}
-function startBreak(c){player.mode='anim';player.anim={kind:'break',car:c,t:0,done:false};
+function startBreak(c){if(copInside(c))return;player.mode='anim';player.anim={kind:'break',car:c,t:0,done:false};
   const dx=c.pos.x-player.pos.x,dz=c.pos.z-player.pos.z;player.facing=Math.atan2(dx,dz)}
 function animUpdate(dt){
   if(!player.anim){player.mode='foot';return}
@@ -805,7 +806,7 @@ function animUpdate(dt){
     if(t<.8){const u=ease(t/.8);h.position.set(lerp(a.from.x,outW.x,u),.08,lerp(a.from.z,outW.z,u));
       player.facing=a.fromRot+angDiff(a.fromRot,c.h-PI/2)*u;pose(hm,t*11,.9,0)}
     else if(t<1.3){h.position.set(outW.x,.08,outW.z);player.facing=c.h-PI/2;pose(hm,0,0,0);
-      if(!a.opened){a.opened=true;c.doorT=1;if(c.jacked&&!a.drv){a.drv=true;spawnDriver(c,seatW,outW)}}
+      if(!a.opened){a.opened=true;c.doorT=1;if(c.drv)dumpCop(c,outW);if(c.jacked&&!a.drv){a.drv=true;spawnDriver(c,seatW,outW)}}
       if(!c.model.nd)hm.armR.rotation.x=-1.3*ease((t-.8)/.3)}
     else if(t<2.1){const u=ease((t-1.3)/.8);h.position.set(lerp(outW.x,seatW.x,u),lerp(.08,seatW.y,u)+Math.sin(u*PI)*.25,lerp(outW.z,seatW.z,u));
       player.facing=(c.h-PI/2)+angDiff(c.h-PI/2,c.h)*u;pose(hm,0,0,u)}
@@ -817,6 +818,9 @@ function animUpdate(dt){
       player.facing=c.h+angDiff(c.h,c.h+PI/2)*u;h.rotation.y=player.facing;pose(hm,0,0,1-u)}
     else{h.position.set(outW.x,.08,outW.z);player.facing=c.h+PI/2;h.rotation.set(0,player.facing,0);pose(hm,0,0,0);c.doorT=0;c.type='parked';
       player.mode='foot';player.car=null;player.anim=null;player.pos=h.position;updateBars();syncWeapon()}}}
+function dumpCop(c,out){const hm=c.drv;c.drv=null;c.g.remove(hm.g);scene.add(hm.g);
+  const away=new THREE.Vector3().subVectors(out,c.pos).setY(0).normalize();hm.g.position.copy(out).addScaledVector(away,.9);hm.g.position.y=.08;hm.g.rotation.set(0,c.h,0);pose(hm,0,0,0);
+  const n={hm,node:null,prev:null,target:null,state:'walk',ph:0,spd:0,t:0,facing:c.h,armed:false,hostile:0,shootT:9,gun:null};NPC.push(n);killNPC(n,away,true)}
 function spawnDriver(c,from,out){
   const hm=randHuman();scene.add(hm.g);hm.g.position.copy(from);hm.g.rotation.y=c.h;
   const away=new THREE.Vector3().subVectors(out,c.g.position).setY(0).normalize();
@@ -849,8 +853,8 @@ function applyHit(hit,dir,dmg,by){
     damageCar(c,dmg*.06,null,dir,false,pt);if(gl){glassHit(c,false,pt,hit.mesh);if(by&&window.__glass)window.__glass(c)}
     if(by){if(c.type==='police'||c.type==='cooldown')crime(2);else if(c.type==='traffic')crime(1)}
     if(by&&gl&&(c.type==='police'||c.type==='cooldown')&&!c.rider){const q=c.g.worldToLocal(pt.clone());
-      if(q.x>.1&&q.y>.75&&++c.dShots>=3){c.type='wreck';c.wreckT=0;c.runaway=false;c.cop=true;emit('blood',pt,10,3,1.5,.06,.7,9);
-        if(c.drv){c.drv.g.rotation.x=.4;c.drv.g.rotation.z=.35}toast('راننده پلیس کشته شد!',2)}}
+      if(q.x>.1&&q.y>.75&&++c.dShots>=3){c.drvDead=true;c.type='wreck';c.wreckT=0;c.runaway=false;c.cop=true;emit('blood',pt,10,3,1.5,.06,.7,9);
+        if(c.drv){c.drv.g.rotation.x=.4;c.drv.g.rotation.z=.35}}}
     if(c.type==='traffic'&&c.hasDriver){c.fear=Math.min(1.2,c.fear+.3);if(c.armedDriver)c.hostile=30;
       const lp2=c.g.worldToLocal(pt.clone());if(gl&&lp2.x>.1&&lp2.y>.75){c.dShots++;c.fear=1.2;if(c.dShots>=2)abandonCar(c)}}}
   else if(hit.type==='rider'){const c=hit.c;c.riderHp=(c.riderHp===undefined?60:c.riderHp)-dmg*(hit.zone==='head'?3:1);emit('blood',pt,7,3.5,1.5,.05,.6,9);sfxHit(camDist(pt));if(by)crime(2);if(c.riderHp<=0)riderFall(c,dir)}
@@ -931,7 +935,8 @@ function policeAI(c,dt){
     if(player.mode==='car'&&bustHold>1.2&&dist<14&&!c.cop){c.cop=true;spawnCop(c)}}
   if(away&&dist>130)removeV(c)}
 function spawnCop(c){const hm=makeHuman('police');const sp=c.g.localToWorld(c.out.clone());hm.g.position.set(sp.x,.08,sp.z);scene.add(hm.g);
-  const gun=attachGun(hm);gun.guns[0].visible=true;NPC.push({hm,state:'cop',ph:0,t:0,spd:5.6,facing:0,car:c,armed:true,gun,hostile:0,shootT:rnd(.5,1.2)})}
+  const gun=attachGun(hm);gun.guns[0].visible=true;NPC.push({hm,state:'cop',ph:0,t:0,spd:5.6,facing:0,car:c,armed:true,gun,hostile:0,shootT:rnd(.5,1.2)});
+  if(c.type==='police'||c.type==='cooldown'){removeDrv(c);if(c.rider){c.riderGone=true;c.rider.g.visible=false}c.type='wreck';c.wreckT=0;c.runaway=false;c.empty=true}}
 function polVmax(c){const P=POL(),id=c.model.id;let vm=P.vmax[wanted]||32;if(id==='apc')vm=Math.min(vm,36);else if(id==='jeep')vm=Math.min(vm,48);else if(id==='bike'||id==='charger'||id==='polsuv'||id==='border')vm*=1.04;return vm}
 function policeSetup(c){const P=POL(),id=c.model.id;let hp=carHP(c.model);c.type='police';c.hpMax=hp;c.hp=hp;c.maxV=polVmax(c);c.shootT=rnd(.4,1.2)}
 function polModel(){const w=wanted;if(w<=3)return 0;const pool=[['gto',1],['charger',4],['polsuv',3],['border',1],['bike',3]];if(w>=5)pool.push(['apc',3],['jeep',3]);let t=pool.reduce((s,x)=>s+x[1],0),r=Math.random()*t;for(const x of pool){r-=x[1];if(r<=0)return MI[x[0]]}return 0}
@@ -1145,6 +1150,7 @@ function wantedUpdate(dt){
   if(state!=='play')return;
   const P=POL(),pp=curPos();
   if(MM.on&&wanted>0)setWanted(0);if(CH.noPol||MM.on){for(const c of V)if(c.type==='police'||c.type==='cooldown')removeV(c)}
+  for(let i=V.length-1;i>=0;i--){const c=V[i];if(c.empty&&c!==player.car&&!(player.anim&&player.anim.car===c)&&Math.hypot(c.pos.x-pp.x,c.pos.z-pp.z)>150)removeV(c)}
   let near=999,cnt=0;for(const c of V)if(c.type==='police'){cnt++;const d=Math.hypot(c.pos.x-pp.x,c.pos.z-pp.z);near=Math.min(near,d);if(d>P.reloc)relocatePolice(c);c.maxV=polVmax(c)}
   if(wanted>0&&!CH.noPol){
     spawnT-=dt;const want=Math.min(P.cap,Math.round(P.cnt[wanted]*(NIGHT.f>.5?P.night:1)));if(cnt<want&&spawnT<=0){spawnPolice(cnt<2);spawnT=wanted>=3?1.4:2.2}
