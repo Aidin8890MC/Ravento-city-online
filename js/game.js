@@ -1411,7 +1411,7 @@ function explM(m,tg,hb){m.on=false;if(!hb&&tg&&tg.bld)hb=tg;if(hb&&hb.bld&&m.own
   if(tg&&(tg.type==='jet'||tg.type==='heli')){damageAir(tg,m.owner==='player'?110:38,null)}
   blast(p,m.owner==='player'?13:11,m.owner==='player'?80:50,false,tg)}
 /* player flight */
-function startAir(a){if(window.__air&&window.__air(a))return;if(!a.hpMax){a.hpMax=a.type==='heli'?3000:5000;a.hp=a.hpMax}a.state='player';player.jet=a;player.mode='jet';player.hum.g.visible=false;player.weapon=-1;syncWeapon();a.thr=0;a.speed=0;crimeMil(6);cam.yaw=a.yaw;updateBars()}
+function startAir(a){if(window.__air&&window.__air(a))return;if(!a.hpMax){a.hpMax=a.type==='heli'?3000:5000;a.hp=a.hpMax}a.state='player';player.jet=a;player.mode='jet';player.hum.g.visible=false;player.weapon=-1;syncWeapon();a.thr=0;a.speed=0;if(a.home)crimeMil(6);cam.yaw=a.yaw;updateBars()}
 function exitAir(a){const rx=Math.cos(a.yaw)*9,rz=-Math.sin(a.yaw)*9;a.state='parked';a.speed=0;a.thr=0;player.jet=null;player.mode='foot';player.pos.set(a.pos.x+rx,.08,a.pos.z+rz);player.hum.g.visible=true;scene.add(player.hum.g);player.hum.g.rotation.set(0,0,0);player.facing=a.yaw;pose(player.hum,0,0,0);syncWeapon()}
 function heliPhys(dt,i,a){
   const up=(gas?1:0)+(keys.ShiftLeft?1:0)-(brk?1:0)-(keys.ControlLeft?1:0),air=a.pos.y>.3;
